@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simulador de Rede Neural Interativo</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Estilo para o corpo da página e fontes */
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        /* Estilo para o ponteiro do medidor (gauge) */
+        .gauge-pointer {
+            transition: transform 0.05s linear; /* Transição mais rápida para o treinamento */
+        }
+        /* Estilo para o texto do neurônio */
+        .neuron-text {
+            font-size: 0.75rem;
+            fill: white;
+            font-weight: 500;
+            text-anchor: middle;
+            dominant-baseline: central;
+        }
+    </style>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&display=swap" rel="stylesheet">
+</head>
+<body class="bg-gray-900 text-white p-4 sm:p-6 md:p-8">
+    <div class="max-w-7xl mx-auto">
+        <!-- Título e Descrição -->
+        <header class="text-center mb-8">
+            <h1 class="text-3xl sm:text-4xl font-bold text-cyan-400">Simulador de Rede Neural Interativo</h1>
+            <p class="text-gray-400 mt-2 max-w-2xl mx-auto">Construa uma rede com um neurônio por camada, adicione dados e veja os pesos aprenderem em tempo real.</p>
+        </header>
+
+        <main class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            <!-- Coluna de Controles e Dados -->
+            <div class="lg:col-span-1 bg-gray-800 p-6 rounded-2xl shadow-lg flex flex-col gap-6">
+                <!-- Controles da Rede -->
+                <div>
+                    <h2 class="text-xl font-bold mb-3 text-cyan-300 border-b border-gray-700 pb-2">Arquitetura da Rede</h2>
+                    <div id="architecture-controls" class="space-y-2">
+                        <!-- Controles de arquitetura gerados dinamicamente -->
+                    </div>
+                    <button id="add-layer-btn" class="mt-3 w-full bg-indigo-600 hover:bg-indigo-700 font-bold py-2 px-4 rounded-lg transition-colors flex items-center justify-center gap-2">
+                        Adicionar Camada
+                    </button>
+                </div>
+
+                <!-- Controles de Treinamento -->
+                <div>
+                    <h2 class="text-xl font-bold mb-3 text-cyan-300 border-b border-gray-700 pb-2">Controles de Treinamento</h2>
+                    <div class="space-y-4">
+                        <div>
+                            <label for="activation-function" class="font-medium text-gray-300 block mb-1">Função de Ativação:</label>
+                            <select id="activation-function" class="w-full bg-gray-700 rounded-md p-2 border border-gray-600 focus:ring-2 focus:ring-cyan-500 focus:outline-none">
+                                <option value="relu">ReLU</option>
+                                <option value="leakyRelu">Leaky ReLU</option>
+                                <option value="tanh">Tangente Hiperbólica</option>
+                                <option value="sigmoid" selected>Sigmoid</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="learning-rate" class="font-medium text-gray-300 block mb-1">Taxa de Aprendizagem:</label>
+                            <input type="number" id="learning-rate" value="0.01" step="0.01" class="w-full bg-gray-700 rounded-md p-2 border border-gray-600 focus:ring-2 focus:ring-cyan-500 focus:outline-none">
+                        </div>
+                        <div>
+                            <label for="epochs" class="font-medium text-gray-300 block mb-1">Épocas:</label>
+                            <input type="number" id="epochs" value="1000000" min="1" class="w-full bg-gray-700 rounded-md p-2 border border-gray-600 focus:ring-2 focus:ring-cyan-500 focus:outline-none">
+                        </div>
+                        <div class="flex gap-2">
+                            <button id="train-btn" class="w-full bg-cyan-600 hover:bg-cyan-700 font-bold py-2 px-4 rounded-lg transition-colors">Iniciar Treinamento</button>
+                            <button id="reset-weights-btn" class="w-full bg-gray-600 hover:bg-gray-500 font-bold py-2 px-4 rounded-lg transition-colors">Resetar</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Dados de Treinamento -->
+                <div>
+                    <h2 class="text-xl font-bold mb-3 text-cyan-300 border-b border-gray-700 pb-2">Dados de Treinamento</h2>
+                    <div id="training-data-container" class="space-y-2">
+                        <!-- Linhas de dados serão inseridas aqui -->
+                    </div>
+                    <button id="add-data-btn" class="mt-3 w-full bg-blue-600 hover:bg-blue-700 font-bold py-2 px-4 rounded-lg transition-colors flex items-center justify-center gap-2">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                        Adicionar Dados
+                    </button>
+                </div>
+            </div>
+
+            <!-- Coluna de Visualização -->
+            <div class="lg:col-span-2 bg-gray-800 p-6 rounded-2xl shadow-lg">
+                <h2 class="text-xl font-bold mb-4 text-cyan-300 text-center">Visualização da Rede</h2>
+                <div id="network-visualization" class="flex items-center justify-center flex-wrap gap-2 min-h-[200px]">
+                    <!-- A visualização da rede será gerada aqui -->
+                </div>
+                <div class="mt-8 pt-4 border-t border-gray-700">
+                     <h3 class="text-lg font-bold text-cyan-300 text-center mb-4">Resultados</h3>
+                     <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 text-center">
+                         <div class="bg-gray-700 p-4 rounded-lg">
+                             <p class="text-sm text-gray-400">Época Atual</p>
+                             <p id="current-epoch" class="text-2xl font-mono font-bold">-</p>
+                         </div>
+                         <div class="bg-gray-700 p-4 rounded-lg">
+                             <p class="text-sm text-gray-400">Saída da Rede (Média)</p>
+                             <p id="network-output" class="text-2xl font-mono font-bold">-</p>
+                         </div>
+                         <div class="bg-gray-700 p-4 rounded-lg">
+                             <p class="text-sm text-gray-400">Erro Total (MSE)</p>
+                             <p id="total-error" class="text-2xl font-mono font-bold">-</p>
+                         </div>
+                     </div>
+                </div>
+                <!-- Seção de Teste Manual -->
+                <div class="mt-6 pt-4 border-t border-gray-700">
+                    <h3 class="text-lg font-bold text-cyan-300 text-center mb-4">Teste Manual</h3>
+                    <div class="space-y-3">
+                        <div class="flex items-center justify-center gap-4 bg-gray-700 p-4 rounded-lg">
+                            <div>
+                                <label for="manual-test-input-1" class="block text-sm font-medium text-gray-300 mb-1">Entrada</label>
+                                <input type="number" id="manual-test-input-1" value="0" class="w-32 bg-gray-800 rounded-md p-2 border border-gray-600 focus:ring-2 focus:ring-cyan-500 focus:outline-none text-center font-mono">
+                            </div>
+                            <div class="text-2xl font-bold text-gray-400">→</div>
+                            <div>
+                                <p class="block text-sm font-medium text-gray-300 mb-1">Saída Calculada</p>
+                                <p id="manual-test-output-1" class="w-32 bg-gray-800 rounded-md p-2 text-center font-mono text-lg font-bold">-</p>
+                            </div>
+                        </div>
+                        <div class="flex items-center justify-center gap-4 bg-gray-700 p-4 rounded-lg">
+                            <div>
+                                <label for="manual-test-input-2" class="block text-sm font-medium text-gray-300 mb-1">Entrada</label>
+                                <input type="number" id="manual-test-input-2" value="-1" class="w-32 bg-gray-800 rounded-md p-2 border border-gray-600 focus:ring-2 focus:ring-cyan-500 focus:outline-none text-center font-mono">
+                            </div>
+                            <div class="text-2xl font-bold text-gray-400">→</div>
+                            <div>
+                                <p class="block text-sm font-medium text-gray-300 mb-1">Saída Calculada</p>
+                                <p id="manual-test-output-2" class="w-32 bg-gray-800 rounded-md p-2 text-center font-mono text-lg font-bold">-</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            // --- ELEMENTOS DO DOM ---
+            const architectureControlsEl = document.getElementById('architecture-controls');
+            const addLayerBtn = document.getElementById('add-layer-btn');
+            const networkVisEl = document.getElementById('network-visualization');
+            const trainingDataContainer = document.getElementById('training-data-container');
+            const addDataBtn = document.getElementById('add-data-btn');
+            const trainBtn = document.getElementById('train-btn');
+            const resetWeightsBtn = document.getElementById('reset-weights-btn');
+            const learningRateEl = document.getElementById('learning-rate');
+            const epochsEl = document.getElementById('epochs');
+            const activationFunctionEl = document.getElementById('activation-function');
+            const networkOutputEl = document.getElementById('network-output');
+            const totalErrorEl = document.getElementById('total-error');
+            const manualTestInput1El = document.getElementById('manual-test-input-1');
+            const manualTestOutput1El = document.getElementById('manual-test-output-1');
+            const manualTestInput2El = document.getElementById('manual-test-input-2');
+            const manualTestOutput2El = document.getElementById('manual-test-output-2');
+            const currentEpochEl = document.getElementById('current-epoch');
+
+            // --- ESTADO DA APLICAÇÃO ---
+            let state = {
+                layerNeurons: [1], // Agora é um array com a contagem de neurônios por camada
+                weights: [[Math.random() * 2 - 1]], // Array 2D
+                biases: [[0]], // Array 2D
+                trainingData: [],
+                isTraining: false,
+                stopTraining: false,
+                dataCount: 0,
+                currentEpoch: 0,
+                activationFunction: 'sigmoid',
+            };
+            
+            // --- FUNÇÕES DE ATIVAÇÃO E SUAS DERIVADAS ---
+            const activationFunctions = {
+                sigmoid: { func: x => 1 / (1 + Math.exp(-x)), deriv: x => x * (1 - x) },
+                tanh: { func: x => Math.tanh(x), deriv: x => 1 - x * x },
+                leakyRelu: { func: x => x > 0 ? x : 0.01 * x, deriv: x => x > 0 ? 1 : 0.01 },
+                relu: { func: x => Math.max(0, x), deriv: x => x > 0 ? 1 : 0 }
+            };
+
+            // --- FUNÇÕES DE ATUALIZAÇÃO E LÓGICA ---
+
+            function initialize() {
+                updateArchitectureControls();
+                fullRedraw();
+                trainingDataContainer.innerHTML = '';
+                const initialData = [
+                    { input: 4, output: 1 }, { input: 0, output: 1 },
+                    { input: -1, output: 0 }, { input: -3, output: 0 }
+                ];
+                initialData.forEach(data => addTrainingDataRow(data.input, data.output));
+            }
+            
+            function reset() {
+                // Reseta pesos e biases para valores aleatórios
+                state.weights = state.layerNeurons.map(numNeurons => Array(numNeurons).fill(0).map(() => Math.random() * 2 - 1));
+                state.biases = state.layerNeurons.map(numNeurons => Array(numNeurons).fill(0));
+                
+                // Atualiza o estado da função de ativação com o valor atual da UI
+                state.activationFunction = activationFunctionEl.value;
+                
+                // Se não estiver treinando, para o contador de épocas e atualiza a UI
+                if (!state.isTraining) {
+                    stopTraining();
+                    updateUI();
+                } else {
+                    // Se estiver treinando, apenas atualiza os gauges e cálculos para refletir o reset
+                    updateGauges();
+                    updateCalculations();
+                }
+            }
+
+            function addTrainingDataRow(initialInput = null, initialOutput = null) {
+                state.dataCount++;
+                const id = state.dataCount;
+                const inputVal = initialInput !== null ? initialInput : Math.round(Math.random() * 10);
+                const outputVal = initialOutput !== null ? initialOutput : Math.round(Math.random() * 5);
+                const dataRow = document.createElement('div');
+                dataRow.id = `data-row-${id}`;
+                dataRow.className = 'flex items-center gap-2';
+                dataRow.innerHTML = `
+                    <input type="number" placeholder="Entrada" value="${inputVal}" class="data-input w-full bg-gray-700 rounded-md p-2 border border-gray-600 focus:ring-2 focus:ring-cyan-500 focus:outline-none">
+                    <span class="text-gray-400 font-bold">→</span>
+                    <input type="number" placeholder="Saída" value="${outputVal}" class="data-output w-full bg-gray-700 rounded-md p-2 border border-gray-600 focus:ring-2 focus:ring-cyan-500 focus:outline-none">
+                    <button class="remove-data-btn bg-red-600 hover:bg-red-700 rounded-full w-7 h-7 text-sm font-bold transition-colors" data-id="${id}">-</button>
+                `;
+                trainingDataContainer.appendChild(dataRow);
+                updateTrainingDataFromDOM();
+            }
+            
+            function removeTrainingDataRow(id) {
+                if (trainingDataContainer.children.length <= 1) return;
+                document.getElementById(`data-row-${id}`).remove();
+                updateTrainingDataFromDOM();
+            }
+
+            function updateTrainingDataFromDOM() {
+                const inputs = trainingDataContainer.querySelectorAll('.data-input');
+                const outputs = trainingDataContainer.querySelectorAll('.data-output');
+                state.trainingData = [];
+                for (let i = 0; i < inputs.length; i++) {
+                    const inputVal = parseFloat(inputs[i].value);
+                    const outputVal = parseFloat(outputs[i].value);
+                    if (!isNaN(inputVal) && !isNaN(outputVal)) {
+                        state.trainingData.push({ input: inputVal, expected: outputVal });
+                    }
+                }
+                updateCalculations();
+            }
+
+            // --- LÓGICA DA REDE NEURAL ---
+            function forwardPass(input) {
+                let currentLayerInput = input;
+                const allLayerOutputs = [[input]]; // Armazena saídas de cada neurônio em cada camada
+                const activation = activationFunctions[state.activationFunction].func;
+
+                for (let i = 0; i < state.layerNeurons.length; i++) {
+                    const numNeurons = state.layerNeurons[i];
+                    const neuronOutputs = [];
+                    for (let j = 0; j < numNeurons; j++) {
+                        const weight = state.weights[i][j];
+                        const bias = state.biases[i][j];
+                        const output = activation(currentLayerInput * weight + bias);
+                        neuronOutputs.push(output);
+                    }
+                    allLayerOutputs.push(neuronOutputs);
+                    // A saída da camada é a média das saídas de seus neurônios
+                    currentLayerInput = neuronOutputs.reduce((a, b) => a + b, 0) / numNeurons;
+                }
+                return { finalOutput: currentLayerInput, allLayerOutputs };
+            }
+
+            async function train() {
+                if (state.isTraining) return;
+                if (state.trainingData.length === 0) return;
+
+                state.isTraining = true;
+                state.stopTraining = false;
+                trainBtn.textContent = "Parar Treinamento";
+                trainBtn.classList.replace('bg-cyan-600', 'bg-red-600');
+                
+                state.currentEpoch = 0;
+                const epochs = parseInt(epochsEl.value);
+                const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+                for (let i = 0; i < epochs && !state.stopTraining; i++) {
+                    const learningRate = parseFloat(learningRateEl.value);
+                    state.activationFunction = activationFunctionEl.value; // Captura o valor atual
+                    const activationDeriv = activationFunctions[state.activationFunction].deriv;
+                    state.currentEpoch = i + 1;
+
+                    for (const data of state.trainingData) {
+                        const { finalOutput, allLayerOutputs } = forwardPass(data.input);
+                        let error = data.expected - finalOutput;
+                        
+                        for (let j = state.layerNeurons.length - 1; j >= 0; j--) {
+                            const numNeurons = state.layerNeurons[j];
+                            const layerInput = allLayerOutputs[j].reduce((a, b) => a + b, 0) / allLayerOutputs[j].length;
+                            let errorToPropagate = 0;
+
+                            for (let k = 0; k < numNeurons; k++) {
+                                const neuronOutput = allLayerOutputs[j + 1][k];
+                                const delta = error * (1 / numNeurons) * activationDeriv(neuronOutput);
+                                errorToPropagate += delta * state.weights[j][k];
+                                const weightGradient = delta * layerInput;
+                                state.weights[j][k] += learningRate * weightGradient;
+                                state.biases[j][k] += learningRate * delta;
+                            }
+                            error = errorToPropagate;
+                        }
+                    }
+                    updateUI();
+                    await sleep(10); // Reduzido para treinos longos
+                }
+                stopTraining();
+            }
+            
+            function stopTraining() {
+                state.isTraining = false;
+                state.stopTraining = true;
+                trainBtn.textContent = "Iniciar Treinamento";
+                trainBtn.classList.replace('bg-red-600', 'bg-cyan-600');
+                currentEpochEl.textContent = '-';
+            }
+
+            // --- FUNÇÕES DE ARQUITETURA ---
+            function updateArchitectureControls() {
+                architectureControlsEl.innerHTML = '';
+                state.layerNeurons.forEach((numNeurons, i) => {
+                    const div = document.createElement('div');
+                    div.className = 'flex items-center justify-between gap-4 bg-gray-700 p-2 rounded-lg';
+                    div.innerHTML = `
+                        <span class="font-medium text-gray-300">Camada ${i + 1}</span>
+                        <div class="flex items-center gap-2">
+                            <button class="remove-neuron-btn bg-gray-600 hover:bg-gray-500 rounded-full w-7 h-7 font-bold transition-colors" data-layer="${i}">-</button>
+                            <span class="text-lg font-mono w-8 text-center">${numNeurons}</span>
+                            <button class="add-neuron-btn bg-gray-600 hover:bg-gray-500 rounded-full w-7 h-7 font-bold transition-colors" data-layer="${i}">+</button>
+                        </div>
+                        <button class="remove-layer-btn bg-red-600 hover:bg-red-700 rounded-full w-7 h-7 font-bold text-sm transition-colors" data-layer="${i}">✕</button>
+                    `;
+                    architectureControlsEl.appendChild(div);
+                });
+            }
+
+            function addLayer() {
+                state.layerNeurons.push(1);
+                state.weights.push([Math.random() * 2 - 1]);
+                state.biases.push([0]);
+                updateArchitectureControls();
+                fullRedraw();
+            }
+
+            function removeLayer(layerIndex) {
+                if (state.layerNeurons.length <= 1) return;
+                state.layerNeurons.splice(layerIndex, 1);
+                state.weights.splice(layerIndex, 1);
+                state.biases.splice(layerIndex, 1);
+                updateArchitectureControls();
+                fullRedraw();
+            }
+
+            function addNeuron(layerIndex) {
+                if (state.layerNeurons[layerIndex] >= 10) return;
+                state.layerNeurons[layerIndex]++;
+                state.weights[layerIndex].push(Math.random() * 2 - 1);
+                state.biases[layerIndex].push(0);
+                updateArchitectureControls();
+                fullRedraw();
+            }
+
+            function removeNeuron(layerIndex) {
+                if (state.layerNeurons[layerIndex] <= 1) return;
+                state.layerNeurons[layerIndex]--;
+                state.weights[layerIndex].pop();
+                state.biases[layerIndex].pop();
+                updateArchitectureControls();
+                fullRedraw();
+            }
+
+
+            // --- FUNÇÕES DE RENDERIZAÇÃO E ATUALIZAÇÃO DA UI ---
+
+            function fullRedraw() {
+                renderNetwork();
+                updateUI();
+            }
+
+            function updateUI() {
+                updateGauges();
+                updateCalculations();
+                updateManualTestOutputs();
+                currentEpochEl.textContent = state.isTraining ? state.currentEpoch : '-';
+            }
+            
+            function updateCalculations() {
+                if (state.trainingData.length === 0) {
+                    networkOutputEl.textContent = '-';
+                    totalErrorEl.textContent = '-';
+                    return;
+                }
+                let totalError = 0, totalOutput = 0;
+                for (const data of state.trainingData) {
+                    const { finalOutput } = forwardPass(data.input);
+                    const error = data.expected - finalOutput;
+                    totalError += error * error;
+                    totalOutput += finalOutput;
+                }
+                networkOutputEl.textContent = (totalOutput / state.trainingData.length).toFixed(4);
+                totalErrorEl.textContent = (totalError / state.trainingData.length).toFixed(4);
+            }
+
+            function updateManualTestOutputs() {
+                const testValue1 = parseFloat(manualTestInput1El.value);
+                manualTestOutput1El.textContent = isNaN(testValue1) ? '-' : forwardPass(testValue1).finalOutput.toFixed(4);
+                const testValue2 = parseFloat(manualTestInput2El.value);
+                manualTestOutput2El.textContent = isNaN(testValue2) ? '-' : forwardPass(testValue2).finalOutput.toFixed(4);
+            }
+
+            function renderNetwork() {
+                networkVisEl.innerHTML = '';
+                networkVisEl.appendChild(createIONode('Entrada'));
+
+                state.layerNeurons.forEach((numNeurons, i) => {
+                    networkVisEl.appendChild(createConnectionLine());
+                    const weightGroup = document.createElement('div');
+                    weightGroup.className = 'flex flex-col gap-2';
+                    for (let j = 0; j < numNeurons; j++) {
+                        weightGroup.appendChild(createWeightGauge(state.weights[i][j], i, j));
+                    }
+                    networkVisEl.appendChild(weightGroup);
+                    
+                    networkVisEl.appendChild(createConnectionLine());
+
+                    const neuronGroup = document.createElement('div');
+                    neuronGroup.className = 'flex flex-col gap-2';
+                     for (let j = 0; j < numNeurons; j++) {
+                        neuronGroup.appendChild(createNeuronNode(`N ${i+1}.${j+1}`));
+                    }
+                    networkVisEl.appendChild(neuronGroup);
+                });
+
+                networkVisEl.appendChild(createConnectionLine());
+                networkVisEl.appendChild(createIONode('Saída'));
+            }
+            
+            function createIONode(label) {
+                const div = document.createElement('div');
+                div.className = 'flex flex-col items-center gap-1';
+                div.innerHTML = `<div class="w-8 h-8 rounded-full border-2 border-gray-500 bg-gray-700"></div><span class="text-xs text-gray-400">${label}</span>`;
+                return div;
+            }
+            
+            function createNeuronNode(label) {
+                const div = document.createElement('div');
+                div.className = 'flex flex-col items-center gap-1';
+                div.innerHTML = `<svg width="60" height="60" viewBox="0 0 60 60"><circle cx="30" cy="30" r="28" class="stroke-cyan-400" stroke-width="2" fill="#1f2937"/><text x="30" y="30" class="neuron-text">${label}</text></svg>`;
+                return div;
+            }
+
+            function createConnectionLine() {
+                const div = document.createElement('div');
+                div.className = 'w-8 h-0.5 bg-gray-600 self-center';
+                return div;
+            }
+
+            function createWeightGauge(weight, layerIndex, neuronIndex) {
+                const div = document.createElement('div');
+                div.className = 'flex flex-col items-center gap-1 cursor-pointer';
+                const angle = weightToAngle(weight);
+                const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+                svg.setAttribute('width', '95');
+                svg.setAttribute('height', '95');
+                svg.setAttribute('viewBox', '-47.5 -47.5 95 95');
+                svg.innerHTML = `
+                    <circle cx="0" cy="0" r="38" stroke="#4b5563" stroke-width="2" fill="#1f2937" />
+                    <text x="0" y="-41" fill="#9ca3af" font-size="9" text-anchor="middle">10</text>
+                    <text x="0" y="46" fill="#9ca3af" font-size="9" text-anchor="middle">-10</text>
+                    <text x="41" y="3" fill="#9ca3af" font-size="9" text-anchor="start" dominant-baseline="middle">0</text>
+                    <line x1="0" y1="0" x2="32" y2="0" stroke="#f472b6" stroke-width="3" stroke-linecap="round" class="gauge-pointer" transform="rotate(${angle} 0 0)" />
+                    <text x="0" y="3" fill="#a5b4fc" font-size="14" font-weight="bold" text-anchor="middle" class="font-mono weight-value">${weight.toFixed(2)}</text>
+                `;
+                const label = document.createElement('span');
+                label.className = 'text-xs text-gray-400';
+                label.textContent = `Peso ${layerIndex + 1}.${neuronIndex + 1}`;
+                div.appendChild(svg);
+                div.appendChild(label);
+
+                let isDragging = false;
+                const getAngle = (e) => {
+                    const rect = svg.getBoundingClientRect();
+                    const centerX = rect.left + rect.width / 2;
+                    const centerY = rect.top + rect.height / 2;
+                    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+                    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+                    return Math.atan2(clientY - centerY, clientX - centerX) * 180 / Math.PI;
+                };
+                const handleMove = (e) => {
+                    if (!isDragging) return;
+                    e.preventDefault();
+                    state.weights[layerIndex][neuronIndex] = angleToWeight(getAngle(e));
+                    updateUI();
+                };
+                const stopDrag = () => {
+                    isDragging = false;
+                    window.removeEventListener('mousemove', handleMove);
+                    window.removeEventListener('mouseup', stopDrag);
+                };
+                const startDrag = (e) => {
+                    isDragging = true;
+                    window.addEventListener('mousemove', handleMove);
+                    window.addEventListener('mouseup', stopDrag);
+                };
+                svg.addEventListener('mousedown', startDrag);
+                return div;
+            }
+
+            function updateGauges() {
+                document.querySelectorAll('.gauge-pointer').forEach((gauge, index) => {
+                    let flatIndex = 0;
+                    for (let i = 0; i < state.layerNeurons.length; i++) {
+                        for (let j = 0; j < state.layerNeurons[i]; j++) {
+                            if (flatIndex === index) {
+                                gauge.setAttribute('transform', `rotate(${weightToAngle(state.weights[i][j])} 0 0)`);
+                                return;
+                            }
+                            flatIndex++;
+                        }
+                    }
+                });
+                 document.querySelectorAll('.weight-value').forEach((val, index) => {
+                    let flatIndex = 0;
+                    for (let i = 0; i < state.layerNeurons.length; i++) {
+                        for (let j = 0; j < state.layerNeurons[i]; j++) {
+                            if (flatIndex === index) {
+                                val.textContent = state.weights[i][j].toFixed(2);
+                                return;
+                            }
+                            flatIndex++;
+                        }
+                    }
+                });
+            }
+
+            function weightToAngle(weight) { return -weight * 18; }
+            function angleToWeight(angle) {
+                angle = angle % 360;
+                if (angle > 180) angle -= 360;
+                if (angle < -180) angle += 360;
+                return -angle / 18;
+            }
+            
+            // --- EVENT LISTENERS ---
+            addLayerBtn.addEventListener('click', addLayer);
+            architectureControlsEl.addEventListener('click', (e) => {
+                const target = e.target.closest('button');
+                if (!target) return;
+                const layerIndex = parseInt(target.dataset.layer);
+                if (target.classList.contains('add-neuron-btn')) addNeuron(layerIndex);
+                if (target.classList.contains('remove-neuron-btn')) removeNeuron(layerIndex);
+                if (target.classList.contains('remove-layer-btn')) removeLayer(layerIndex);
+            });
+            resetWeightsBtn.addEventListener('click', reset);
+            addDataBtn.addEventListener('click', () => addTrainingDataRow());
+            trainingDataContainer.addEventListener('click', (e) => {
+                if (e.target.classList.contains('remove-data-btn')) removeTrainingDataRow(e.target.dataset.id);
+            });
+            trainingDataContainer.addEventListener('input', updateTrainingDataFromDOM);
+            trainBtn.addEventListener('click', () => {
+                if (state.isTraining) stopTraining();
+                else train();
+            });
+            manualTestInput1El.addEventListener('input', updateManualTestOutputs);
+            manualTestInput2El.addEventListener('input', updateManualTestOutputs);
+            activationFunctionEl.addEventListener('change', (e) => {
+                state.activationFunction = e.target.value;
+                if (!state.isTraining) updateUI();
+            });
+
+            // --- INICIALIZAÇÃO ---
+            initialize();
+        });
+    </script>
+</body>
+</html>

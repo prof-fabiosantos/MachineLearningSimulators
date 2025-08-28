@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Simulador Árvore de Decisão — Classificação & Regressão</title>
+  <style>
+    :root{
+      --bg:#0b1220; --panel:#111827; --muted:#334155; --text:#e5e7eb; --sub:#94a3b8;
+      --accent:#3b82f6; --border:#223045;
+    }
+    html,body{height:100%}
+    body{margin:0; background:var(--bg); color:var(--text); font:400 16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Cantarell,Noto Sans,Helvetica,Arial}
+    #controls{
+      position:sticky; top:0; z-index:2; padding:10px; background:#1e293b;
+      display:flex; flex-wrap:wrap; gap:10px; align-items:center; border-bottom:1px solid var(--border);
+    }
+    label{font-size:14px}
+    .btn{background:#0f172a; border:1px solid var(--border); color:var(--text); padding:8px 12px; border-radius:10px; cursor:pointer}
+    .btn.primary{background:var(--accent); border-color:var(--accent)}
+    .btn.ghost{background:transparent}
+    .btn.toggle.active{background:var(--accent); border-color:var(--accent)}
+    #layout{display:grid; grid-template-columns: 1fr 420px; gap:14px; padding:12px}
+    @media (max-width: 1050px){ #layout{ grid-template-columns:1fr; } }
+    .card{background:var(--panel); border:1px solid var(--border); border-radius:14px; padding:10px}
+    canvas{background:#0b1220; display:block; width:100%; height:auto; border-radius:12px}
+    .muted{color:var(--sub)}
+    pre{white-space:pre-wrap; font:12px ui-monospace,monospace; color:#cbd5e1}
+  </style>
+</head>
+<body>
+  <div id="controls">
+    <label><input type="radio" name="task" value="class" checked> Classificação</label>
+    <label><input type="radio" name="task" value="reg"> Regressão</label>
+
+    <div style="display:flex; gap:8px; align-items:center; padding-left:8px; border-left:1px solid var(--border)">
+      <span class="muted" style="font-size:13px">Modo:</span>
+      <button id="modeAdd"  class="btn toggle active">Adicionar</button>
+      <button id="modeMove" class="btn toggle">Mover/Remover</button>
+    </div>
+
+    <button id="resetBtn" class="btn ghost">Limpar</button>
+    <label>Profundidade máx.: <input type="number" id="depthInput" value="4" min="1" max="12" style="width:56px"></label>
+    <label>minSamplesLeaf: <input type="number" id="leafInput" value="3" min="1" max="50" style="width:56px"></label>
+
+    <div id="critClsBox" style="display:flex; gap:6px; align-items:center">
+      <label>Critério (Class.):
+        <select id="critClass">
+          <option value="gini" selected>Gini</option>
+          <option value="entropy">Entropia</option>
+        </select>
+      </label>
+    </div>
+    <div id="critRegBox" style="display:none; gap:6px; align-items:center">
+      <label>Critério (Regr.):
+        <select id="critReg">
+          <option value="mse" selected>MSE</option>
+          <option value="mae">MAE</option>
+        </select>
+      </label>
+    </div>
+
+    <button id="trainBtn" class="btn primary">Treinar Árvore</button>
+    <button id="liveBtn"  class="btn ghost">Treino contínuo: <span id="liveState">on</span></button>
+  </div>
+
+  <div id="layout">
+    <!-- Canvas principal -->
+    <div class="card">
+      <div class="muted" style="display:flex; justify-content:space-between; font-size:13px; padding:0 4px 6px">
+        <span>Área de plotagem: [0,1] × [0,1] — clique para adicionar ponto no modo "Adicionar"</span>
+        <span>Critérios: Gini/Entropia (class.) · MSE/MAE (regr.)</span>
+      </div>
+      <canvas id="plot" width="780" height="560"></canvas>
+      <div class="muted" style="font-size:12px; padding:6px 4px">
+        Dicas: no modo <b>Mover/Remover</b>, arraste um ponto para mover e <b>clique com o botão direito</b> sobre ele para remover.
+      </div>
+    </div>
+
+    <!-- Visualização da árvore -->
+    <div class="card">
+      <div class="muted" style="font-size:13px; padding:0 4px 6px">Visualização gráfica da árvore</div>
+      <canvas id="treeViz" width="400" height="560"></canvas>
+      <pre id="treeText">—</pre>
+    </div>
+  </div>
+
+<script>
+/* ====== Estado/refs ====== */
+const plot = document.getElementById('plot');
+const viz  = document.getElementById('treeViz');
+const ctx  = plot.getContext('2d');
+const vtx  = viz.getContext('2d');
+const treeText = document.getElementById('treeText');
+
+let points = [];            // {x:[0,1], y:[0,1], label:int|number}
+let taskMode = 'class';     // 'class' | 'reg'
+let critClass = 'gini';     // 'gini' | 'entropy'
+let critReg   = 'mse';      // 'mse'  | 'mae'
+let maxDepth = 4;
+let minLeaf  = 3;
+let liveTraining = true;    // recalcula árvore a cada frame
+let currentTree = null;     // árvore "congelada" quando liveTraining=false
+let mode = 'add';           // 'add' | 'move'
+let draggingIdx = -1;       // índice do ponto sendo movido
+
+/* ====== Utilidades ====== */
+function clamp01(v){ return Math.max(0, Math.min(1, v)); }
+function mean(arr){ return arr.length ? arr.reduce((a,b)=>a+b,0)/arr.length : 0; }
+function variance(arr){ if(!arr.length) return 0; const m=mean(arr); return arr.reduce((s,v)=>s+(v-m)*(v-m),0)/arr.length; }
+function median(arr){ if(!arr.length) return 0; const s=[...arr].sort((a,b)=>a-b); const n=s.length; return n%2 ? s[(n-1)/2] : (s[n/2-1]+s[n/2])/2; }
+function mad(arr){ if(!arr.length) return 0; const m=median(arr); const dev=arr.map(v=>Math.abs(v-m)); return mean(dev); }
+function giniOf(labels){ const n=labels.length; if(!n) return 0; const counts={}; labels.forEach(c=>counts[c]=(counts[c]||0)+1); let s=0; for(const k in counts){ const p=counts[k]/n; s+=p*p; } return 1-s; }
+function entropyOf(labels){ const n=labels.length; if(!n) return 0; const counts={}; labels.forEach(c=>counts[c]=(counts[c]||0)+1); let H=0; for(const k in counts){ const p=counts[k]/n; if(p>0) H -= p * Math.log2(p); } return H; }
+function majority(labels){ const counts={}; labels.forEach(c=>counts[c]=(counts[c]||0)+1); return Number(Object.entries(counts).sort((a,b)=>b[1]-a[1])[0][0]); }
+function colorRamp01(t){ t=Math.max(0,Math.min(1,t)); const r=Math.round(255*t), b=Math.round(255*(1-t)); return 'rgb('+r+',100,'+b+')'; }
+
+/* ====== Coordenadas robustas (corrige zoom/retina) ====== */
+function getScale(){ const r=plot.getBoundingClientRect(); return { sx: plot.width/r.width, sy: plot.height/r.height }; }
+function clientToCanvas(e){ const r=plot.getBoundingClientRect(); const {sx,sy}=getScale(); return { x:(e.clientX-r.left)*sx, y:(e.clientY-r.top)*sy }; }
+function canvasToWorld(cx, cy){
+  const x = clamp01((cx - 40) / (plot.width - 80));
+  const y = clamp01(1 - (cy - 20) / (plot.height - 80));
+  return {x,y};
+}
+function toWorldEvent(e){ const c=clientToCanvas(e); return canvasToWorld(c.x, c.y); }
+function toPx(p){
+  const W=plot.width, H=plot.height;
+  return { x:40+p.x*(W-80), y:20+(1-p.y)*(H-80) };
+}
+function findNearestPoint(e){
+  const tol = Math.max(12, 0.02*Math.min(plot.width, plot.height)); // tolerância adaptativa
+  const pt  = clientToCanvas(e); // px do canvas
+  let best=-1, bestD=Infinity;
+  points.forEach((p,i)=>{
+    const q=toPx(p);
+    const d=Math.hypot(q.x-pt.x, q.y-pt.y);
+    if(d<bestD && d<=tol){ best=i; bestD=d; }
+  });
+  return best;
+}
+
+/* ====== Impureza (critério) ====== */
+function impurity(y){
+  if(taskMode==='class'){
+    return (critClass==='gini') ? giniOf(y) : entropyOf(y);
+  } else {
+    const vals = y.map(Number);
+    return (critReg==='mse') ? variance(vals) : mad(vals);
+  }
+}
+
+/* ====== Treino da árvore (2D, splits eixo-alinhados) ====== */
+function bestSplit(P){
+  const n=P.length; if(n<2) return null;
+  const parentImp = impurity(P.map(p=>p.label));
+  let best = {gain:-Infinity, axis:null, thr:null, left:[], right:[]};
+  for(const axis of ['x','y']){
+    const S=[...P].sort((a,b)=>a[axis]-b[axis]);
+    for(let i=0;i<n-1;i++){
+      const a=S[i][axis], b=S[i+1][axis]; if(a===b) continue;
+      const thr=(a+b)/2;
+      const L=[], R=[];
+      for(const p of P){ (p[axis]<=thr ? L : R).push(p); }
+      if(L.length<minLeaf || R.length<minLeaf) continue;
+      const imp = (L.length/n)*impurity(L.map(p=>p.label)) + (R.length/n)*impurity(R.map(p=>p.label));
+      const gain = parentImp - imp;
+      if(gain>best.gain){ best={gain, axis, thr, left:L, right:R}; }
+    }
+  }
+  return best.gain>0 ? best : null;
+}
+
+function makeLeaf(node, P){
+  node.leaf=true; node.n=P.length;
+  if(taskMode==='class') node.label = majority(P.map(p=>p.label));
+  else node.value = (critReg==='mse') ? mean(P.map(p=>Number(p.label))) : median(P.map(p=>Number(p.label)));
+  return node;
+}
+
+function split(P, depth){
+  const node = { n:P.length };
+  if(P.length===0) return null;
+  if(depth>=maxDepth) return makeLeaf(node, P);
+  const labels = P.map(p=>p.label);
+  const tiny = 1e-6;
+  if(impurity(labels) < tiny) return makeLeaf(node, P);
+  const s = bestSplit(P);
+  if(!s) return makeLeaf(node, P);
+  node.axis=s.axis; node.thr=s.thr;
+  node.left  = split(s.left,  depth+1);
+  node.right = split(s.right, depth+1);
+  return node;
+}
+
+function predict(tree, point){
+  if(!tree) return null;
+  let node=tree;
+  while(node && !node.leaf){
+    const v = (node.axis==='x' ? point.x : point.y);
+    node = (v<=node.thr) ? node.left : node.right;
+  }
+  return node;
+}
+
+/* ====== Plano (regiões + pontos) ====== */
+function drawMain(){
+  const W=plot.width, H=plot.height;
+  ctx.clearRect(0,0,W,H); ctx.fillStyle="#0b1220"; ctx.fillRect(0,0,W,H);
+
+  const tree = liveTraining ? split(points,0) : (currentTree ?? split(points,0));
+
+  // regiões / mapa de calor
+  const grid=20;
+  for(let i=0;i<=grid;i++){
+    for(let j=0;j<=grid;j++){
+      const x=i/grid, y=j/grid;
+      const leaf = predict(tree,{x,y});
+      let color = '#64748b';
+      if(leaf){
+        if(taskMode==='class'){
+          const COLORS = ["#2563eb","#dc2626","#16a34a","#9333ea","#f59e0b"];
+          color = COLORS[leaf.label % COLORS.length];
+        } else {
+          const t = Math.max(0,Math.min(1, ((leaf.value??0)-1)/5 ));
+          color = colorRamp01(t);
+        }
+      }
+      ctx.fillStyle = color;
+      const px = toPx({x,y});
+      ctx.fillRect(px.x-2, px.y-2, 4, 4);
+    }
+  }
+
+  // pontos
+  for(const [idx,p] of points.entries()){
+    const q=toPx(p);
+    ctx.beginPath(); ctx.arc(q.x,q.y, (idx===draggingIdx?7:5), 0, Math.PI*2);
+    if(taskMode==='class'){
+      const COLORS = ["#2563eb","#dc2626","#16a34a","#9333ea","#f59e0b"];
+      ctx.fillStyle = COLORS[p.label % COLORS.length];
+      ctx.fill();
+    } else {
+      const t = Math.max(0,Math.min(1,(Number(p.label)-1)/5));
+      ctx.fillStyle = colorRamp01(t);
+      ctx.fill();
+      ctx.fillStyle='#cbd5e1'; ctx.font='11px ui-monospace,monospace'; ctx.textAlign='center';
+      ctx.fillText(Number(p.label).toFixed(2), q.x, q.y-10);
+    }
+  }
+
+  // guarda árvore atual se em live
+  if(liveTraining) currentTree = tree;
+}
+
+/* ====== Visualização gráfica da árvore ====== */
+function treeToText(node, depth=0){
+  if(!node) return '—';
+  const pad='  '.repeat(depth);
+  if(node.leaf){
+    return taskMode==='class'
+      ? `${pad}Leaf: C${node.label} (n=${node.n})`
+      : `${pad}Leaf: y≈${(node.value??0).toFixed(3)} (n=${node.n})`;
+  }
+  const cond = (node.axis==='x' ? 'x <= ' : 'y <= ') + node.thr.toFixed(3);
+  return `${pad}Split: ${cond} (n=${node.n})
+${treeToText(node.left, depth+1)}
+${treeToText(node.right, depth+1)}`;
+}
+
+// posições normalizadas (x,y) via percurso em-ordem
+function layoutTree(root){
+  const nodes=[]; let xCounter=0;
+  function inorder(n, d){ if(!n) return; inorder(n.left,d+1); nodes.push({node:n,depth:d,x:xCounter++}); inorder(n.right,d+1); }
+  inorder(root,0);
+  const maxDepth = nodes.reduce((m,o)=>Math.max(m,o.depth),0);
+  const maxX = Math.max(1, nodes.length-1);
+  const pos = new Map();
+  nodes.forEach(o => pos.set(o.node, { x:(maxX?o.x/maxX:0), y:(maxDepth?o.depth/maxDepth:0) }));
+  return pos;
+}
+
+function drawTreeViz(tree){
+  const W=viz.width, H=viz.height;
+  vtx.clearRect(0,0,W,H); vtx.fillStyle="#0b1220"; vtx.fillRect(0,0,W,H);
+  if(!tree){ treeText.textContent='—'; return; }
+
+  const pos = layoutTree(tree);
+  const X = t => 40 + t*(W-80);
+  const Y = t => 30 + t*(H-60);
+
+  // arestas
+  vtx.strokeStyle="#94a3b8"; vtx.lineWidth=1;
+  (function edges(n){
+    if(!n || n.leaf) return;
+    const a=pos.get(n), l=pos.get(n.left), r=pos.get(n.right);
+    if(l){ vtx.beginPath(); vtx.moveTo(X(a.x),Y(a.y)); vtx.lineTo(X(l.x),Y(l.y)); vtx.stroke(); }
+    if(r){ vtx.beginPath(); vtx.moveTo(X(a.x),Y(a.y)); vtx.lineTo(X(r.x),Y(r.y)); vtx.stroke(); }
+    edges(n.left); edges(n.right);
+  })(tree);
+
+  // polyfill roundRect
+  if(!CanvasRenderingContext2D.prototype.roundRect){
+    CanvasRenderingContext2D.prototype.roundRect = function(x,y,w,h,r){
+      this.beginPath();
+      this.moveTo(x+r,y);
+      this.arcTo(x+w,y,x+w,y+h,r);
+      this.arcTo(x+w,y+h,x,y+h,r);
+      this.arcTo(x,y+h,x,y,r);
+      this.arcTo(x,y,x+w,y,r);
+      this.closePath();
+    };
+  }
+
+  // nós
+  (function nodes(n){
+    if(!n) return;
+    const p=pos.get(n), x=X(p.x), y=Y(p.y);
+    const w=120, h=58;
+    const text = n.leaf
+      ? (taskMode==='class' ? `Leaf\nC${n.label}\n(n=${n.n})` : `Leaf\ny≈${(n.value??0).toFixed(2)}\n(n=${n.n})`)
+      : `${n.axis} <= ${n.thr.toFixed(3)}\n(n=${n.n})`;
+
+    vtx.fillStyle = n.leaf ? '#0f172a' : '#172036';
+    vtx.strokeStyle = '#2a3a54';
+    vtx.lineWidth = 1.2;
+    vtx.beginPath(); vtx.roundRect(x-w/2,y-h/2,w,h,10); vtx.fill(); vtx.stroke();
+
+    vtx.fillStyle='#e5e7eb';
+    vtx.font='12px ui-monospace,monospace';
+    vtx.textAlign='center'; vtx.textBaseline='middle';
+    const lines=text.split('\n');
+    lines.forEach((t,i)=> vtx.fillText(t, x, y - (lines.length-1)*8 + i*16));
+
+    nodes(n.left); nodes(n.right);
+  })(tree);
+
+  treeText.textContent = treeToText(tree);
+}
+
+/* ====== Loop ====== */
+function loop(){
+  drawMain();
+  drawTreeViz(currentTree ?? split(points,0));
+  requestAnimationFrame(loop);
+}
+loop();
+
+/* ====== Interações ====== */
+// Alterna tarefa
+Array.from(document.getElementsByName('task')).forEach(r=>{
+  r.addEventListener('change', e=>{
+    taskMode=e.target.value; currentTree=null;
+    document.getElementById('critClsBox').style.display = (taskMode==='class') ? 'flex' : 'none';
+    document.getElementById('critRegBox').style.display = (taskMode==='reg') ? 'flex' : 'none';
+  });
+});
+
+// Critérios
+document.getElementById('critClass').addEventListener('change', e=>{ critClass=e.target.value; currentTree=null; });
+document.getElementById('critReg').addEventListener('change',   e=>{ critReg=e.target.value;   currentTree=null; });
+
+// Hiperparâmetros
+document.getElementById('depthInput').addEventListener('input', e=>{ maxDepth=parseInt(e.target.value)||4; currentTree=null; });
+document.getElementById('leafInput').addEventListener('input',  e=>{ minLeaf =parseInt(e.target.value)||1; currentTree=null; });
+
+// Limpar / Treinar / Live
+document.getElementById('resetBtn').addEventListener('click', ()=>{ points=[]; currentTree=null; });
+document.getElementById('trainBtn').addEventListener('click', ()=>{ currentTree = split(points,0); });
+document.getElementById('liveBtn').addEventListener('click', ()=>{
+  liveTraining = !liveTraining;
+  document.getElementById('liveState').textContent = liveTraining ? 'on' : 'off';
+  if(liveTraining) currentTree=null;
+});
+
+// Modos
+const modeAddBtn  = document.getElementById('modeAdd');
+const modeMoveBtn = document.getElementById('modeMove');
+modeAddBtn.addEventListener('click', ()=>{ mode='add';  modeAddBtn.classList.add('active');  modeMoveBtn.classList.remove('active'); });
+modeMoveBtn.addEventListener('click',()=>{ mode='move'; modeMoveBtn.classList.add('active'); modeAddBtn.classList.remove('active'); });
+
+// Click para adicionar (modo add)
+plot.addEventListener('click', (e)=>{
+  if(mode!=='add') return;
+  const {x,y} = toWorldEvent(e);
+  if(taskMode==='class'){
+    const raw = prompt('Classe (inteiro, ex.: 0,1,2...)', '0'); if(raw===null) return;
+    const label = parseInt(raw,10); if(Number.isFinite(label)) points.push({x,y,label});
+  } else {
+    const raw = prompt('Valor numérico da saída', '2.5'); if(raw===null) return;
+    const val = parseFloat(raw); if(Number.isFinite(val)) points.push({x,y,label:val});
+  }
+});
+
+// Drag & Drop (modo move)
+plot.addEventListener('pointerdown', (e)=>{
+  if(mode!=='move') return;
+  e.preventDefault();
+  const idx = findNearestPoint(e);
+  if(idx>=0){ draggingIdx = idx; plot.setPointerCapture(e.pointerId); }
+});
+plot.addEventListener('pointermove', (e)=>{
+  if(mode!=='move' || draggingIdx<0) return;
+  e.preventDefault();
+  const {x,y} = toWorldEvent(e);
+  points[draggingIdx].x = x; points[draggingIdx].y = y; currentTree=null;
+});
+plot.addEventListener('pointerup', (e)=>{
+  if(mode!=='move') return;
+  e.preventDefault();
+  draggingIdx = -1;
+  try{ plot.releasePointerCapture(e.pointerId); }catch(_){}
+});
+
+// Remover com botão direito (modo move)
+plot.addEventListener('contextmenu', (e)=>{
+  if(mode!=='move') return;
+  e.preventDefault();
+  const idx = findNearestPoint(e);
+  if(idx>=0){ points.splice(idx,1); currentTree=null; }
+});
+</script>
+</body>
+</html>
+

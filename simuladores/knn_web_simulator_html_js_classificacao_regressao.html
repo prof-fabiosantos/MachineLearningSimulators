@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Simulador Interativo de KNN — Classificação & Regressão</title>
+  <style>
+    :root{
+      --bg:#0b1220; --panel:#111827; --muted:#334155; --text:#e5e7eb; --sub:#94a3b8;
+      --accent:#3b82f6; --chip:#1f2937; --ok:#16a34a; --warn:#f59e0b; --err:#dc2626;
+      --radius:16px; --shadow: 0 6px 24px rgba(0,0,0,.35);
+    }
+    html,body{height:100%;}
+    body{margin:0; background:var(--bg); color:var(--text); font:400 16px/1.4 system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Noto Sans, Helvetica, Arial, "Apple Color Emoji","Segoe UI Emoji";}
+    .wrap{max-width:1200px; margin:24px auto; padding:0 16px;}
+    h1{font-size:28px; font-weight:700; margin:0 0 8px}
+    p.lead{color:var(--sub); margin:0 0 16px}
+    .grid{display:grid; grid-template-columns: 360px 1fr; gap:18px;}
+    @media (max-width:980px){ .grid{grid-template-columns:1fr} }
+
+    .panel{background:var(--panel); border-radius:var(--radius); box-shadow:var(--shadow); padding:16px;}
+    .section{margin:14px 0 8px; font-weight:600}
+    .row{display:flex; align-items:center; gap:10px; flex-wrap:wrap}
+    .btn{background:#1f2937; border:1px solid #263041; padding:8px 12px; color:var(--text); border-radius:12px; cursor:pointer}
+    .btn.active{background:var(--accent); border-color:var(--accent)}
+    .btn.ghost{background:transparent; border-color:#263041}
+    .chips{display:flex; gap:8px; align-items:center}
+    .chip{width:22px; height:22px; border-radius:999px; border:2px solid #475569; cursor:pointer}
+    .chip.active{outline:2px solid var(--text)}
+    .muted{color:var(--sub)}
+    label{font-size:14px}
+    input[type="range"]{width:100%}
+    .small{font-size:13px}
+    .pred{display:inline-flex; align-items:center; gap:8px; padding:6px 10px; background:#0f172a; border:1px solid #233046; border-radius:12px}
+    .dot{width:10px; height:10px; border-radius:999px}
+    .list{max-height:150px; overflow:auto; border-radius:8px; background:#0f172a; border:1px solid #223045; padding:8px}
+    .code{background:#0f172a; border:1px solid #263041; border-radius:12px; padding:10px; white-space:pre-wrap; color:#cbd5e1; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;}
+    .canvas-wrap{padding:10px}
+    canvas{display:block; width:100%; height:auto; border-radius:12px; background:#0b1220;}
+    .value-tag{position:absolute; transform:translate(-50%, -140%); background:#0f172a; border:1px solid #223045; padding:2px 6px; border-radius:8px; font-size:12px}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Simulador Interativo de KNN — Classificação & Regressão (2D)</h1>
+    <p class="lead">Clique no gráfico para <b>adicionar pontos</b> (classe/valor ativo). Troque para "<b>Mover consulta</b>" para arrastar o ponto grande. Ajuste <b>k</b>, a <b>métrica</b> e a <b>ponderação</b> para ver o efeito em tempo real. Funciona 100% offline ✨</p>
+
+    <div class="grid">
+      <!-- Painel de Controles -->
+      <div class="panel">
+        <div class="section">Tarefa</div>
+        <div class="row">
+          <button class="btn active" data-task="class">Classificação</button>
+          <button class="btn ghost" data-task="reg">Regressão</button>
+        </div>
+
+        <div class="section">Dados</div>
+        <div class="row" id="classChips"></div>
+        <div class="row" id="regControls" style="display:none">
+          <label class="small">Valor alvo atual:
+            <input type="number" id="regValue" value="2.5" step="0.1" style="width:90px; margin-left:6px;">
+          </label>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <button class="btn" id="modeAdd">Modo: Adicionar pontos</button>
+          <button class="btn ghost" id="modeMove">Modo: Mover consulta</button>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <button class="btn ghost" id="reloadCls">Exemplo: Classificação</button>
+          <button class="btn ghost" id="reloadReg">Exemplo: Regressão</button>
+          <button class="btn ghost" id="clear">Limpar pontos</button>
+        </div>
+
+        <div class="section">Parâmetros do KNN</div>
+        <label>k: <b id="kVal">5</b></label>
+        <input type="range" min="1" max="50" value="5" id="kRange" />
+
+        <div class="section">Métrica</div>
+        <div class="row">
+          <button class="btn active" data-metric="euclidean">euclidean</button>
+          <button class="btn ghost" data-metric="manhattan">manhattan</button>
+        </div>
+
+        <div class="section">Ponderação</div>
+        <div class="row">
+          <button class="btn active" data-weight="uniform">uniform</button>
+          <button class="btn ghost" data-weight="distance">distance</button>
+        </div>
+
+        <div class="row" style="margin-top:10px">
+          <label class="small"><input type="checkbox" id="showNeighbors" checked> Mostrar linhas até vizinhos</label>
+        </div>
+        <div class="row">
+          <label class="small"><input type="checkbox" id="showField" checked> Mostrar campo de decisão / mapa de calor</label>
+        </div>
+
+        <div class="section">Predição atual</div>
+        <div class="row" id="predBoxCls">
+          <div class="pred"><span class="muted">Classe:</span> <span class="dot" id="predDot"></span>
+            <b id="predLabel">—</b></div>
+        </div>
+        <div class="row" id="predBoxReg" style="display:none">
+          <div class="pred"><span class="muted">Valor:</span> <b id="predValue">—</b></div>
+        </div>
+        <details style="margin-top:8px">
+          <summary class="small muted">Vizinhos (top k)</summary>
+          <div class="list small" id="neighborsList"></div>
+        </details>
+      </div>
+
+      <!-- Canvas -->
+      <div class="panel canvas-wrap" style="position:relative">
+        <div class="row muted small" style="justify-content:space-between; padding:0 4px 6px">
+          <span>Área de plotagem: [0,1] × [0,1]</span>
+          <span>Adicione pontos, depois mova a consulta para ver a predição</span>
+        </div>
+        <canvas id="plot" width="760" height="540"></canvas>
+        <div id="valueTag" class="value-tag" style="display:none">0.00</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+  // ---------- Cores por classe ----------
+  const COLORS = ["#2563eb", "#dc2626", "#16a34a", "#9333ea", "#f59e0b"]; // azul, vermelho, verde, roxo, âmbar
+
+  // ---------- Estado ----------
+  const state = {
+    points: [], // {x:[0,1], y:[0,1], label:int|number}
+    task: 'class', // 'class' | 'reg'
+    activeClass: 0,
+    regValue: 2.5,
+    mode: 'add', // 'add' | 'move'
+    k: 5,
+    metric: 'euclidean',
+    weighting: 'uniform',
+    showNeighbors: true,
+    showField: true,
+    query: { x: .5, y: .3 },
+    draggingQuery: false,
+  };
+
+  // ---------- Utilidades ----------
+  function clamp01(v){ return Math.max(0, Math.min(1, v)); }
+  function dist(a,b, metric){ const dx=a.x-b.x, dy=a.y-b.y; return metric==='manhattan' ? Math.abs(dx)+Math.abs(dy) : Math.hypot(dx,dy); }
+  function lerp(a,b,t){ return a + (b-a)*t; }
+  function clamp(v,lo,hi){ return Math.max(lo, Math.min(hi,v)); }
+  function colorRamp(v){ // 0..1 -> blue..red
+    const r = Math.round(255*clamp(v,0,1));
+    const b = Math.round(255*(1-clamp(v,0,1)));
+    return `rgb(${r},100,${b})`;
+  }
+
+  function knnClassify(query, data, k, metric, weighting){
+    if(!data.length) return null;
+    const withD = data.map((p,idx)=> ({...p, d: dist(query,p,metric), idx}));
+    withD.sort((a,b)=> a.d-b.d);
+    const kk = Math.max(1, Math.min(k, withD.length));
+    const neighbors = withD.slice(0, kk);
+    const votes = new Map();
+    const eps = 1e-9;
+    neighbors.forEach(n=>{
+      const w = weighting==='distance' ? 1/(n.d+eps) : 1;
+      votes.set(n.label, (votes.get(n.label)||0) + w);
+    });
+    let bestLabel=null, bestScore=-Infinity;
+    votes.forEach((score,label)=>{ if(score>bestScore){ bestScore=score; bestLabel=label; } });
+    return { label: bestLabel, neighbors };
+  }
+  function knnRegress(query, data, k, metric, weighting){
+    if(!data.length) return null;
+    const withD = data.map((p,idx)=> ({...p, d: dist(query,p,metric), idx}));
+    withD.sort((a,b)=> a.d-b.d);
+    const kk = Math.max(1, Math.min(k, withD.length));
+    const neighbors = withD.slice(0, kk);
+    const eps = 1e-9;
+    let num=0, den=0;
+    neighbors.forEach(n=>{
+      const w = weighting==='distance' ? 1/(n.d+eps) : 1;
+      num += w * Number(n.label);
+      den += w;
+    });
+    const value = den>0 ? num/den : 0;
+    return { value, neighbors };
+  }
+
+  function makeDefaultClass(){
+    function rng(seed){ let s=seed>>>0; return ()=> (s = (s*1664525 + 1013904223)>>>0)/2**32; }
+    const r1=rng(7), r2=rng(19);
+    const pts=[];
+    for(let i=0;i<28;i++) pts.push({x: .28 + r1()*.16, y: .28 + r1()*.16, label:0});
+    for(let i=0;i<28;i++) pts.push({x: .62 + r2()*.16, y: .62 + r2()*.16, label:1});
+    return pts;
+  }
+  function makeDefaultReg(){
+    // dois "morros" numéricos: valores ~2 e ~5
+    function rng(seed){ let s=seed>>>0; return ()=> (s = (s*1664525 + 1013904223)>>>0)/2**32; }
+    const r1=rng(3), r2=rng(11);
+    const pts=[];
+    for(let i=0;i<30;i++) pts.push({x: .3 + r1()*.18, y: .35 + r1()*.18, label: 2 + r1()*0.6});
+    for(let i=0;i<30;i++) pts.push({x: .68 + r2()*.16, y: .6 + r2()*.16, label: 5 + r2()*0.6});
+    return pts;
+  }
+
+  // ---------- DOM refs ----------
+  const canvas = document.getElementById('plot');
+  const ctx = canvas.getContext('2d');
+  const kRange = document.getElementById('kRange');
+  const kVal = document.getElementById('kVal');
+  const modeAdd = document.getElementById('modeAdd');
+  const modeMove = document.getElementById('modeMove');
+  const showNeighborsEl = document.getElementById('showNeighbors');
+  const showFieldEl = document.getElementById('showField');
+  const neighborsList = document.getElementById('neighborsList');
+  const predLabel = document.getElementById('predLabel');
+  const predDot = document.getElementById('predDot');
+  const predValue = document.getElementById('predValue');
+  const predBoxCls = document.getElementById('predBoxCls');
+  const predBoxReg = document.getElementById('predBoxReg');
+  const valueTag = document.getElementById('valueTag');
+  const reloadCls = document.getElementById('reloadCls');
+  const reloadReg = document.getElementById('reloadReg');
+  const clearBtn = document.getElementById('clear');
+  const regControls = document.getElementById('regControls');
+
+  // classe ativa chips
+  const classChips = document.getElementById('classChips');
+  function renderChips(){
+    classChips.innerHTML = '';
+    const info = document.createElement('span'); info.textContent = 'Classe ativa:'; info.className='small muted';
+    classChips.appendChild(info);
+    COLORS.forEach((c,i)=>{
+      const b = document.createElement('button');
+      b.className = 'chip' + (state.activeClass===i ? ' active' : '');
+      b.style.background = c; b.title = 'Classe C'+i;
+      b.onclick = ()=>{ state.activeClass=i; renderChips(); };
+      classChips.appendChild(b);
+    });
+  }
+
+  // tarefa buttons
+  document.querySelectorAll('[data-task]').forEach(btn=>{
+    btn.onclick = ()=>{
+      document.querySelectorAll('[data-task]').forEach(b=>b.classList.remove('active','ghost'));
+      btn.classList.add('active');
+      [...document.querySelectorAll('[data-task]')].forEach(b=>{ if(b!==btn) b.classList.add('ghost');});
+      state.task = btn.dataset.task;
+      if(state.task==='class'){
+        regControls.style.display='none';
+        predBoxCls.style.display='flex';
+        predBoxReg.style.display='none';
+        renderChips();
+      }else{
+        regControls.style.display='flex';
+        predBoxCls.style.display='none';
+        predBoxReg.style.display='flex';
+      }
+    };
+  });
+
+  // metric buttons
+  document.querySelectorAll('[data-metric]').forEach(btn=>{
+    btn.onclick = ()=>{
+      document.querySelectorAll('[data-metric]').forEach(b=>b.classList.remove('active','ghost'));
+      btn.classList.add('active');
+      [...document.querySelectorAll('[data-metric]')].forEach(b=>{ if(b!==btn) b.classList.add('ghost');});
+      state.metric = btn.dataset.metric;
+    };
+  });
+  // weighting buttons
+  document.querySelectorAll('[data-weight]').forEach(btn=>{
+    btn.onclick = ()=>{
+      document.querySelectorAll('[data-weight]').forEach(b=>b.classList.remove('active','ghost'));
+      btn.classList.add('active');
+      [...document.querySelectorAll('[data-weight]')].forEach(b=>{ if(b!==btn) b.classList.add('ghost');});
+      state.weighting = btn.dataset.weight;
+    };
+  });
+
+  // mode buttons
+  modeAdd.onclick = ()=>{ state.mode='add'; modeAdd.classList.add('active'); modeMove.classList.remove('active'); modeMove.classList.add('ghost'); };
+  modeMove.onclick = ()=>{ state.mode='move'; modeMove.classList.add('active'); modeAdd.classList.remove('active'); modeAdd.classList.add('ghost'); };
+
+  // generic controls
+  kRange.oninput = (e)=>{ state.k = parseInt(e.target.value); kVal.textContent = state.k; };
+  showNeighborsEl.onchange = (e)=>{ state.showNeighbors = e.target.checked; };
+  showFieldEl.onchange = (e)=>{ state.showField = e.target.checked; };
+  clearBtn.onclick = ()=>{ state.points = []; };
+  reloadCls.onclick = ()=>{ state.points = makeDefaultClass(); state.task='class'; document.querySelector('[data-task="class"]').click(); };
+  reloadReg.onclick = ()=>{ state.points = makeDefaultReg(); state.task='reg'; document.querySelector('[data-task="reg"]').click(); };
+
+  // regressão value control
+  document.getElementById('regValue').addEventListener('input',(e)=>{ state.regValue = parseFloat(e.target.value)||0; });
+
+  // inicial
+  renderChips();
+  state.points = makeDefaultClass();
+
+  // ---------- Coordenadas ----------
+  const MARGIN = {l:40, r:40, t:20, b:60};
+  function toPx(p){ return { x: MARGIN.l + p.x*(canvas.width - MARGIN.l - MARGIN.r), y: MARGIN.t + (1-p.y)*(canvas.height - MARGIN.t - MARGIN.b) }; }
+  function fromPx(x,y){ return { x: clamp01((x - MARGIN.l)/(canvas.width - MARGIN.l - MARGIN.r)), y: clamp01(1 - (y - MARGIN.t)/(canvas.height - MARGIN.t - MARGIN.b)) } }
+
+  // ---------- Interação ----------
+  canvas.addEventListener('click', (e)=>{
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left, y = e.clientY - rect.top;
+    if(state.mode==='add'){
+      const p = fromPx(x,y);
+      if(state.task==='class'){
+        state.points.push({ ...p, label: state.activeClass });
+      } else {
+        state.points.push({ ...p, label: Number(state.regValue)||0 });
+      }
+    }
+  });
+  canvas.addEventListener('pointerdown', (e)=>{ if(state.mode==='move'){ state.draggingQuery = true; }});
+  window.addEventListener('pointerup', ()=>{ state.draggingQuery=false; valueTag.style.display='none'; });
+  canvas.addEventListener('pointermove', (e)=>{
+    if(!state.draggingQuery) return;
+    const rect = canvas.getBoundingClientRect();
+    const p = fromPx(e.clientX - rect.left, e.clientY - rect.top);
+    state.query = p;
+  });
+
+  // ---------- Render ----------
+  function draw(){
+    const W = canvas.width, H = canvas.height;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0,0,W,H);
+    ctx.fillStyle = '#0b1220'; ctx.fillRect(0,0,W,H);
+
+    // campo (class: regiões; reg: mapa de calor de valor previsto)
+    if(state.showField && state.points.length){
+      const step = 18; // px
+      const cols = Math.ceil(W/step), rows = Math.ceil(H/step);
+      for(let iy=0; iy<rows; iy++){
+        for(let ix=0; ix<cols; ix++){
+          const cx = ix*step + step/2, cy = iy*step + step/2;
+          const p = fromPx(cx, cy);
+          if(state.task==='class'){
+            const pred = knnClassify(p, state.points, state.k, state.metric, state.weighting);
+            ctx.fillStyle = (pred? COLORS[pred.label % COLORS.length] : '#64748b') + '22';
+          } else {
+            const pred = knnRegress(p, state.points, state.k, state.metric, state.weighting);
+            const v = pred? pred.value : 0; // map 0..6 roughly
+            const color = colorRamp(clamp((v-1)/5, 0, 1));
+            ctx.fillStyle = color.replace('rgb', 'rgba').replace(')', ',0.18)');
+          }
+          ctx.fillRect(ix*step, iy*step, step, step);
+        }
+      }
+    }
+
+    // moldura
+    ctx.strokeStyle = '#334155'; ctx.lineWidth = 1; ctx.strokeRect(MARGIN.l, MARGIN.t, W - MARGIN.l - MARGIN.r, H - MARGIN.t - MARGIN.b);
+
+    // pontos
+    for(const p of state.points){
+      const q = toPx(p);
+      ctx.beginPath(); ctx.arc(q.x, q.y, 6, 0, Math.PI*2);
+      if(state.task==='class'){
+        ctx.fillStyle = COLORS[p.label % COLORS.length];
+      } else {
+        const color = colorRamp(clamp((Number(p.label)-1)/5,0,1));
+        ctx.fillStyle = color; 
+      }
+      ctx.fill();
+      ctx.lineWidth = 1.5; ctx.strokeStyle = '#0b1220'; ctx.stroke();
+      if(state.task==='reg'){
+        // valor pequeno acima do ponto
+        ctx.fillStyle = '#cbd5e1';
+        ctx.font = '11px ui-monospace,monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(Number(p.label).toFixed(2), q.x, q.y - 10);
+      }
+    }
+
+    // predição atual
+    const pred = state.task==='class' ?
+      knnClassify(state.query, state.points, state.k, state.metric, state.weighting) :
+      knnRegress(state.query, state.points, state.k, state.metric, state.weighting);
+
+    // vizinhos (linhas)
+    if(state.showNeighbors && pred && pred.neighbors){
+      for(const n of pred.neighbors){
+        const a = toPx(state.query), b = toPx(n);
+        const col = state.task==='class' ? COLORS[n.label % COLORS.length] : '#94a3b8';
+        ctx.strokeStyle = col + 'aa';
+        ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.stroke();
+      }
+    }
+
+    // ponto de consulta
+    const q = toPx(state.query);
+    ctx.beginPath(); ctx.arc(q.x, q.y, 9, 0, Math.PI*2);
+    if(state.task==='class'){
+      ctx.fillStyle = pred? COLORS[pred.label % COLORS.length] : '#e5e7eb';
+    } else {
+      const color = colorRamp(clamp(((pred?pred.value:0)-1)/5,0,1));
+      ctx.fillStyle = color;
+    }
+    ctx.fill();
+    ctx.lineWidth = 2; ctx.strokeStyle = '#e5e7eb'; ctx.stroke();
+
+    // painel de vizinhos + caixa de valor
+    updateSide(pred, q);
+
+    requestAnimationFrame(draw);
+  }
+
+  function updateSide(pred, qpx){
+    if(state.task==='class'){
+      document.getElementById('valueTag').style.display='none';
+      if(pred){
+        predLabel.textContent = 'C' + pred.label;
+        predDot.style.background = COLORS[pred.label % COLORS.length];
+        const lines = pred.neighbors.map((n,i)=> `#${i+1} · d=${n.d.toFixed(3)} · classe C${n.label}`).join('\n');
+        neighborsList.textContent = lines;
+      } else {
+        predLabel.textContent = '—'; predDot.style.background = '#64748b'; neighborsList.textContent = '(sem pontos)';
+      }
+    } else {
+      if(pred){
+        predValue.textContent = pred.value.toFixed(3);
+        const lines = pred.neighbors.map((n,i)=> `#${i+1} · d=${n.d.toFixed(3)} · y=${Number(n.label).toFixed(2)}`).join('\n');
+        neighborsList.textContent = lines;
+        // tag sobre o ponto
+        valueTag.style.left = qpx.x + 'px';
+        valueTag.style.top = qpx.y + 'px';
+        valueTag.textContent = pred.value.toFixed(2);
+        valueTag.style.display = state.draggingQuery ? 'block' : 'none';
+      } else {
+        predValue.textContent = '—'; neighborsList.textContent = '(sem pontos)'; valueTag.style.display='none';
+      }
+    }
+  }
+
+  draw();
+  </script>
+</body>
+</html>

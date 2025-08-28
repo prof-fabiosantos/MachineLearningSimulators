@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Simulador Interativo — Florestas Aleatórias (Classificação & Regressão)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root{
+      --bg:#0b1220; --panel:#111827; --muted:#334155; --text:#e5e7eb; --sub:#94a3b8;
+      --accent:#3b82f6; --chip:#1f2937; --ok:#16a34a; --warn:#f59e0b; --err:#dc2626;
+      --radius:16px; --shadow: 0 6px 24px rgba(0,0,0,.35);
+    }
+    html,body{height:100%}
+    body{margin:0; background:var(--bg); color:var(--text); font:400 16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Cantarell,Noto Sans,Helvetica,Arial}
+    .wrap{max-width:1200px; margin:24px auto; padding:0 16px}
+    h1{font-size:28px; font-weight:700; margin:0 0 8px}
+    p.lead{color:var(--sub); margin:0 0 16px}
+    .grid{display:grid; grid-template-columns:360px 1fr; gap:18px}
+    @media (max-width:980px){ .grid{grid-template-columns:1fr} }
+    .panel{background:var(--panel); border-radius:var(--radius); box-shadow:var(--shadow); padding:16px}
+    .section{margin:14px 0 8px; font-weight:600}
+    .row{display:flex; align-items:center; gap:10px; flex-wrap:wrap}
+    .btn{background:#1f2937; border:1px solid #263041; padding:8px 12px; color:var(--text); border-radius:12px; cursor:pointer}
+    .btn.active{background:var(--accent); border-color:var(--accent)}
+    .btn.ghost{background:transparent; border-color:#263041}
+    .chip{width:22px; height:22px; border-radius:999px; border:2px solid #475569; cursor:pointer}
+    .chip.active{outline:2px solid var(--text)}
+    .muted{color:var(--sub)}
+    label{font-size:14px}
+    input[type="range"]{width:100%}
+    .small{font-size:13px}
+    .pred{display:inline-flex; align-items:center; gap:8px; padding:6px 10px; background:#0f172a; border:1px solid #233046; border-radius:12px}
+    .dot{width:10px; height:10px; border-radius:999px}
+    .list{max-height:160px; overflow:auto; border-radius:8px; background:#0f172a; border:1px solid #223045; padding:8px}
+    canvas{display:block; width:100%; height:auto; border-radius:12px; background:#0b1220}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Simulador Interativo — Florestas Aleatórias (2D)</h1>
+    <p class="lead">Monte um conjunto de árvores eixo-alinhadas com <b>bagging</b> (amostragem com reposição) e <b>feature bagging</b> (mtry). Suporta <b>Classificação</b> e <b>Regressão</b>. Clique para adicionar pontos; treine e visualize o campo de decisão.</p>
+
+    <div class="grid">
+      <div class="panel">
+        <div class="section">Tarefa</div>
+        <div class="row">
+          <button class="btn active" data-task="class">Classificação</button>
+          <button class="btn ghost" data-task="reg">Regressão</button>
+        </div>
+
+        <div class="section">Dados</div>
+        <div class="row" id="classChips"></div>
+        <div class="row" id="regControls" style="display:none">
+          <label class="small">Valor alvo atual:
+            <input type="number" id="regValue" value="2.5" step="0.1" style="width:90px; margin-left:6px;">
+          </label>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <button class="btn" id="modeAdd">Modo: Adicionar pontos</button>
+          <button class="btn ghost" id="modeMove">Modo: Mover consulta</button>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <button class="btn ghost" id="demoClass">Exemplo: Classificação</button>
+          <button class="btn ghost" id="demoReg">Exemplo: Regressão</button>
+          <button class="btn ghost" id="clearBtn">Limpar pontos</button>
+        </div>
+
+        <div class="section">Hiperparâmetros</div>
+        <label>Nº de árvores (n_estimators): <b id="treesVal">50</b></label>
+        <input type="range" min="1" max="200" value="50" id="treesRange" />
+        <label>Profundidade Máx.: <b id="depthVal">6</b></label>
+        <input type="range" min="1" max="12" value="6" id="depthRange" />
+        <label>minSamplesLeaf: <b id="leafVal">3</b></label>
+        <input type="range" min="1" max="30" value="3" id="leafRange" />
+
+        <div class="section">Bagging</div>
+        <div class="row">
+          <label class="small"><input type="checkbox" id="bootstrap" checked> Bootstrap (amostrar com reposição)</label>
+          <label class="small">mtry:
+            <select id="mtrySel">
+              <option value="1">1 (x ou y)</option>
+              <option value="2" selected>2 (x e y)</option>
+            </select>
+          </label>
+          <label class="small">seed:
+            <input type="number" id="seed" value="42" style="width:90px">
+          </label>
+        </div>
+
+        <div class="section">Visualização</div>
+        <div class="row">
+          <label class="small"><input type="checkbox" id="showField" checked> Mostrar campo de decisão / mapa de calor</label>
+          <label class="small"><input type="checkbox" id="showSplits"> Mostrar divisões (1ª árvore)</label>
+        </div>
+
+        <div class="section">Ações</div>
+        <div class="row">
+          <button class="btn" id="trainBtn">Treinar Floresta</button>
+        </div>
+
+        <div class="section">Predição atual</div>
+        <div class="row" id="predBoxCls">
+          <div class="pred"><span class="muted">Classe:</span> <span class="dot" id="predDot"></span>
+            <b id="predLabel">—</b></div>
+        </div>
+        <div class="row" id="predBoxReg" style="display:none">
+          <div class="pred"><span class="muted">Valor:</span> <b id="predValue">—</b></div>
+        </div>
+
+        <div class="section">Resumo</div>
+        <div class="list small" id="summaryBox">—</div>
+      </div>
+
+      <div class="panel">
+        <div class="row muted small" style="justify-content:space-between; padding:0 4px 6px">
+          <span>Área de plotagem: [0,1] × [0,1]</span>
+          <span>Arraste o ponto grande em "Mover consulta"</span>
+        </div>
+        <canvas id="plot" width="780" height="560"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <script>
+  const COLORS = ["#2563eb","#dc2626","#16a34a","#9333ea","#f59e0b"];
+  function clamp01(v){ return Math.max(0, Math.min(1, v)); }
+  function mean(arr){ return arr.length? arr.reduce((s,v)=>s+v,0)/arr.length : 0; }
+  function variance(arr){ if(!arr.length) return 0; const m=mean(arr); return arr.reduce((s,v)=>s+(v-m)*(v-m),0)/arr.length; }
+  function shuffle(arr, rng){ for(let i=arr.length-1;i>0;i--){ const j=Math.floor(rng()* (i+1)); [arr[i],arr[j]]=[arr[j],arr[i]]; } return arr; }
+  function rngFactory(seed){ let s = seed>>>0; return ()=> ((s = (s*1664525 + 1013904223)>>>0) / 2**32); }
+  function colorRamp(v){ const r=Math.round(255*Math.max(0,Math.min(1,v))); const b=Math.round(255*(1-Math.max(0,Math.min(1,v)))); return `rgb(${r},100,${b})`; }
+
+  const state = {
+    task:'class', points:[], activeClass:0, regValue:2.5, mode:'add', query:{x:.5,y:.3}, dragging:false,
+    nTrees:50, maxDepth:6, minLeaf:3, bootstrap:true, mtry:2, seed:42,
+    forest:[], showField:true, showSplits:false,
+  };
+
+  const canvas = document.getElementById('plot');
+  const ctx = canvas.getContext('2d');
+  const classChips = document.getElementById('classChips');
+  const regControls = document.getElementById('regControls');
+  const predBoxCls = document.getElementById('predBoxCls');
+  const predBoxReg = document.getElementById('predBoxReg');
+  const predDot = document.getElementById('predDot');
+  const predLabel = document.getElementById('predLabel');
+  const predValue = document.getElementById('predValue');
+  const summaryBox = document.getElementById('summaryBox');
+
+  function renderChips(){
+    classChips.innerHTML='';
+    const info=document.createElement('span'); info.textContent='Classe ativa:'; info.className='small muted'; classChips.appendChild(info);
+    COLORS.forEach((c,i)=>{ const b=document.createElement('button'); b.className='chip'+(state.activeClass===i?' active':''); b.style.background=c; b.title='Classe C'+i; b.onclick=()=>{ state.activeClass=i; renderChips(); }; classChips.appendChild(b); });
+  }
+
+  function demoClass(){
+    function rng(seed){ let s=seed>>>0; return ()=> (s = (s*1664525+1013904223)>>>0)/2**32; }
+    const r1=rng(7), r2=rng(29), r3=rng(51);
+    const pts=[]; for(let i=0;i<30;i++) pts.push({x:.28+r1()*.18, y:.32+r1()*.18, label:0});
+    for(let i=0;i<30;i++) pts.push({x:.65+r2()*.18, y:.62+r2()*.18, label:1});
+    for(let i=0;i<18;i++) pts.push({x:.55+r3()*.2,  y:.25+r3()*.12, label:2});
+    return pts;
+  }
+  function demoReg(){
+    function rng(seed){ let s=seed>>>0; return ()=> (s = (s*1664525+1013904223)>>>0)/2**32; }
+    const r1=rng(5), r2=rng(17); const pts=[];
+    for(let i=0;i<36;i++) pts.push({x:.28+r1()*.18, y:.35+r1()*.18, label: 2 + r1()*0.6});
+    for(let i=0;i<36;i++) pts.push({x:.68+r2()*.16, y:.6+r2()*.16, label: 5 + r2()*0.6});
+    return pts;
+  }
+
+  function impurity(labels){
+    if(state.task==='class'){
+      const n=labels.length; const counts=new Map(); labels.forEach(c=>counts.set(c,(counts.get(c)||0)+1)); let s=0; counts.forEach(v=>{ const p=v/n; s+=p*p;}); return 1-s;
+    } else {
+      return variance(labels.map(Number));
+    }
+  }
+  function majority(labels){
+    const counts=new Map(); labels.forEach(c=>counts.set(c,(counts.get(c)||0)+1)); let best=null,score=-1; counts.forEach((v,k)=>{ if(v>score){score=v; best=k;} }); return best;
+  }
+  function bestSplit(P, axes){
+    const n=P.length; if(n<2) return null;
+    const parentImp = impurity(P.map(p=>p.label));
+    let best = {gain:-Infinity, axis:null, thr:null, left:[], right:[]};
+    for(const axis of axes){
+      const S=[...P].sort((a,b)=>a[axis]-b[axis]);
+      for(let i=0;i<n-1;i++){
+        const a=S[i][axis], b=S[i+1][axis]; if(a===b) continue;
+        const thr=(a+b)/2;
+        const L=[], R=[]; for(const p of P){ (p[axis]<=thr ? L : R).push(p); }
+        if(L.length<state.minLeaf || R.length<state.minLeaf) continue;
+        const imp = (L.length/n)*impurity(L.map(p=>p.label)) + (R.length/n)*impurity(R.map(p=>p.label));
+        const gain = parentImp - imp;
+        if(gain>best.gain){ best={gain, axis, thr, left:L, right:R}; }
+      }
+    }
+    return best.gain>0 ? best : null;
+  }
+  function trainTree(points, rng){
+    function grow(P, depth){
+      const node={leaf:false, axis:null, thr:null, left:null, right:null, n:P.length};
+      if(depth>=state.maxDepth || P.length < 2*state.minLeaf){
+        node.leaf=true;
+        if(state.task==='class'){ node.value = majority(P.map(p=>p.label)); }
+        else { node.value = mean(P.map(p=>Number(p.label))); }
+        return node;
+      }
+      let axes=['x','y']; if(state.mtry===1){ axes = rng()<0.5? ['x'] : ['y']; }
+      const split = bestSplit(P, axes);
+      if(!split){
+        node.leaf=true;
+        if(state.task==='class'){ node.value = majority(P.map(p=>p.label)); }
+        else { node.value = mean(P.map(p=>Number(p.label))); }
+        return node;
+      }
+      node.axis=split.axis; node.thr=split.thr;
+      node.left=grow(split.left, depth+1);
+      node.right=grow(split.right, depth+1);
+      return node;
+    }
+    return grow(points, 0);
+  }
+  function predictTree(node, q){
+    while(!node.leaf){ node = (q[node.axis] <= node.thr) ? node.left : node.right; }
+    return node.value;
+  }
+  function bootstrapSample(data, rng){
+    const n=data.length; const out=[]; for(let i=0;i<n;i++){ out.push( data[Math.floor(rng()*n)] ); } return out;
+  }
+  function trainForest(){
+    const rng = rngFactory(state.seed);
+    const data = state.points.slice();
+    if(!data.length){ state.forest=[]; return; }
+    const trees=[];
+    for(let t=0;t<state.nTrees;t++){
+      const sample = state.bootstrap ? bootstrapSample(data, rng) : shuffle(data.slice(), rng);
+      trees.push( trainTree(sample, rng) );
+    }
+    state.forest=trees;
+  }
+  function predictForest(q){
+    if(!state.forest.length) return null;
+    if(state.task==='class'){
+      const votes = new Map();
+      state.forest.forEach(tr=>{ const v=predictTree(tr,q); votes.set(v,(votes.get(v)||0)+1); });
+      let best=null,score=-1; votes.forEach((v,k)=>{ if(v>score){score=v; best=k;} });
+      return best;
+    } else {
+      let s=0; state.forest.forEach(tr=> s+=Number(predictTree(tr,q)) ); return s/state.forest.length;
+    }
+  }
+
+  function toPx(p){ const W=canvas.width, H=canvas.height; return { x:40+p.x*(W-80), y:20+(1-p.y)*(H-80) }; }
+  function fromPx(px,py){ const W=canvas.width, H=canvas.height; return { x: Math.max(0,Math.min(1,(px-40)/(W-80))), y: Math.max(0,Math.min(1,1-(py-20)/(H-80))) }; }
+  function getScale(){ const r=canvas.getBoundingClientRect(); return { sx: canvas.width/r.width, sy: canvas.height/r.height }; }
+  function clientToCanvas(e){ const r=canvas.getBoundingClientRect(); const {sx,sy}=getScale(); return { x:(e.clientX-r.left)*sx, y:(e.clientY-r.top)*sy }; }
+  function findNearestPoint(e){
+    const tol = Math.max(12, 0.02*Math.min(canvas.width, canvas.height));
+    const pt = clientToCanvas(e);
+    let best=-1, bestD=Infinity;
+    state.points.forEach((p,i)=>{ const q=toPx(p); const d=Math.hypot(q.x-pt.x,q.y-pt.y); if(d<bestD && d<=tol){best=i; bestD=d;}});
+    return best;
+  }
+
+  function drawAxes(){
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    ctx.fillStyle='#0b1220'; ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.strokeStyle='#223045'; ctx.lineWidth=1; ctx.strokeRect(40,20, canvas.width-80, canvas.height-80);
+    ctx.fillStyle='#94a3b8'; ctx.font='12px ui-monospace,monospace';
+    for(let i=0;i<=10;i++){
+      const x=40 + i*(canvas.width-80)/10;
+      const y=20 + i*(canvas.height-80)/10;
+      ctx.fillText((i/10).toFixed(1), x-8, canvas.height-12);
+      ctx.fillText((1-i/10).toFixed(1), 10, y+4);
+      ctx.beginPath(); ctx.moveTo(x, canvas.height-60); ctx.lineTo(x, canvas.height-62); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(60, y); ctx.lineTo(58, y); ctx.stroke();
+    }
+  }
+  function drawField(){
+    if(!state.showField || !state.forest.length) return;
+    const W=canvas.width, H=canvas.height; const step=8;
+    const vals = state.points.filter(p=>state.task==='reg').map(p=>Number(p.label));
+    const mn = vals.length? Math.min(...vals) : 0;
+    const mx = vals.length? Math.max(...vals) : 1;
+    for(let py=20; py<H-60; py+=step){
+      for(let px=40; px<W-40; px+=step){
+        const q=fromPx(px,py);
+        const pred = predictForest(q);
+        if(pred==null) continue;
+        if(state.task==='class'){
+          const k = Number(pred)%COLORS.length;
+          ctx.fillStyle = COLORS[k];
+        } else {
+          const t = (mx>mn) ? (Number(pred)-mn)/(mx-mn) : 0.5;
+          ctx.fillStyle = colorRamp(t);
+        }
+        ctx.fillRect(px,py, step, step);
+      }
+    }
+  }
+  function drawSplits(node){
+    if(!node || node.leaf) return;
+    ctx.save(); ctx.strokeStyle='rgba(255,255,255,0.25)'; ctx.lineWidth=1;
+    if(node.axis==='x'){ const x = toPx({x:node.thr,y:0}).x; ctx.beginPath(); ctx.moveTo(x,20); ctx.lineTo(x,canvas.height-60); ctx.stroke(); }
+    else { const y = toPx({x:0,y:node.thr}).y; ctx.beginPath(); ctx.moveTo(40,y); ctx.lineTo(canvas.width-40,y); ctx.stroke(); }
+    ctx.restore();
+    drawSplits(node.left); drawSplits(node.right);
+  }
+  function drawPoints(){
+    for(const p of state.points){
+      const q=toPx(p);
+      if(state.task==='class'){
+        ctx.fillStyle = COLORS[p.label % COLORS.length];
+        ctx.beginPath(); ctx.arc(q.x,q.y,5,0,Math.PI*2); ctx.fill();
+      } else {
+        const vals = state.points.map(pp=>Number(pp.label));
+        const mn = Math.min(...vals), mx=Math.max(...vals);
+        const t = (mx>mn) ? (Number(p.label)-mn)/(mx-mn) : 0.5;
+        ctx.fillStyle = colorRamp(t);
+        ctx.beginPath(); ctx.arc(q.x,q.y,5,0,Math.PI*2); ctx.fill();
+      }
+    }
+  }
+  function drawQuery(){ const q=toPx(state.query); ctx.strokeStyle='#e5e7eb'; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(q.x,q.y,8,0,Math.PI*2); ctx.stroke(); }
+  function render(){ drawAxes(); drawField(); if(state.showSplits && state.forest.length){ drawSplits(state.forest[0]); } drawPoints(); drawQuery(); }
+
+  function predictAndSummarize(){
+    const pred = predictForest(state.query);
+    if(state.task==='class'){
+      predBoxCls.style.display='flex'; predBoxReg.style.display='none';
+      predDot.style.background = pred==null ? '#666' : COLORS[ Number(pred) % COLORS.length ];
+      predLabel.textContent = pred==null ? '—' : 'C'+pred;
+      if(state.points.length){
+        let ok=0; for(const p of state.points){ const yhat = predictForest(p); if(yhat===p.label) ok++; }
+        const acc = (ok/state.points.length*100).toFixed(1);
+        summaryBox.textContent = `Árvores: ${state.nTrees} · ProfMax: ${state.maxDepth} · LeafMin: ${state.minLeaf} · mtry: ${state.mtry} · bootstrap: ${state.bootstrap ? 'on':'off'} · Acurácia (treino): ${acc}%`;
+      } else { summaryBox.textContent='—'; }
+    } else {
+      predBoxCls.style.display='none'; predBoxReg.style.display='flex';
+      predValue.textContent = pred==null ? '—' : Number(pred).toFixed(3);
+      if(state.points.length){
+        const mse = mean(state.points.map(p=>{ const yhat = Number(predictForest(p)); const err = yhat - Number(p.label); return err*err; }));
+        summaryBox.textContent = `Árvores: ${state.nTrees} · ProfMax: ${state.maxDepth} · LeafMin: ${state.minLeaf} · mtry: ${state.mtry} · bootstrap: ${state.bootstrap ? 'on':'off'} · MSE (treino): ${mse.toFixed(4)}`;
+      } else { summaryBox.textContent='—'; }
+    }
+  }
+
+  document.querySelectorAll('[data-task]').forEach(btn=>{
+    btn.onclick=()=>{
+      document.querySelectorAll('[data-task]').forEach(b=>{ b.className='btn ghost'; });
+      btn.className='btn active';
+      state.task = btn.dataset.task;
+      if(state.task==='class'){ regControls.style.display='none'; predBoxCls.style.display='flex'; predBoxReg.style.display='none'; }
+      else { regControls.style.display='flex'; predBoxCls.style.display='none'; predBoxReg.style.display='flex'; }
+      state.forest=[]; render(); predictAndSummarize();
+    };
+  });
+  document.getElementById('modeAdd').onclick=()=>{ state.mode='add'; };
+  document.getElementById('modeMove').onclick=()=>{ state.mode='move'; };
+  document.getElementById('clearBtn').onclick=()=>{ state.points=[]; state.forest=[]; render(); predictAndSummarize(); };
+  document.getElementById('treesRange').oninput=(e)=>{ state.nTrees=Number(e.target.value); document.getElementById('treesVal').textContent=state.nTrees; };
+  document.getElementById('depthRange').oninput=(e)=>{ state.maxDepth=Number(e.target.value); document.getElementById('depthVal').textContent=state.maxDepth; };
+  document.getElementById('leafRange').oninput=(e)=>{ state.minLeaf=Number(e.target.value); document.getElementById('leafVal').textContent=state.minLeaf; };
+  document.getElementById('bootstrap').onchange=(e)=>{ state.bootstrap=e.target.checked; };
+  document.getElementById('mtrySel').onchange=(e)=>{ state.mtry=Number(e.target.value); };
+  document.getElementById('seed').oninput=(e)=>{ state.seed=Number(e.target.value); };
+  document.getElementById('showField').onchange=(e)=>{ state.showField=e.target.checked; render(); };
+  document.getElementById('showSplits').onchange=(e)=>{ state.showSplits=e.target.checked; render(); };
+  document.getElementById('regValue').oninput=(e)=>{ state.regValue=Number(e.target.value); };
+
+  document.getElementById('demoClass').onclick=()=>{ state.task='class'; document.querySelector('[data-task="class"]').click(); state.points = demoClass(); state.forest=[]; render(); predictAndSummarize(); };
+  document.getElementById('demoReg').onclick=()=>{ state.task='reg'; document.querySelector('[data-task="reg"]').click(); state.points = demoReg(); state.forest=[]; render(); predictAndSummarize(); };
+  document.getElementById('trainBtn').onclick=()=>{ trainForest(); render(); predictAndSummarize(); };
+
+  function renderChipsInit(){ renderChips(); }
+  renderChipsInit();
+
+  canvas.addEventListener('mousedown', (e)=>{
+    const {x,y}=clientToCanvas(e);
+    const w = fromPx(x,y);
+    if(state.mode==='add'){
+      if(state.task==='class'){ state.points.push({x:w.x, y:w.y, label: state.activeClass}); }
+      else { state.points.push({x:w.x, y:w.y, label: Number(state.regValue)}); }
+      render();
+    } else {
+      state.dragging=true; state.query = w; render(); predictAndSummarize();
+    }
+  });
+  canvas.addEventListener('mousemove', (e)=>{
+    if(!state.dragging) return;
+    const {x,y}=clientToCanvas(e);
+    state.query = fromPx(x,y);
+    render(); predictAndSummarize();
+  });
+  canvas.addEventListener('mouseup', ()=>{ state.dragging=false; });
+  canvas.addEventListener('mouseleave', ()=>{ state.dragging=false; });
+  canvas.addEventListener('contextmenu', (e)=>{
+    e.preventDefault();
+    const idx = findNearestPoint(e);
+    if(idx>=0){ state.points.splice(idx,1); render(); predictAndSummarize(); }
+  });
+
+  render(); predictAndSummarize();
+  </script>
+</body>
+</html>

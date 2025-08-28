@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Simulador</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-900 text-white min-h-screen flex flex-col">
+  <div class="flex justify-between items-center p-4 bg-gray-800">
+    <button onclick="window.location.href='index.html'" class="bg-gray-700 hover:bg-gray-600 px-4 py-2 rounded">← Voltar ao Portal</button>
+    <button onclick="document.getElementById('simuladorFrame').requestFullscreen()" class="bg-cyan-600 hover:bg-cyan-500 px-4 py-2 rounded">Tela cheia</button>
+  </div>
+  <iframe id="simuladorFrame" src="" class="flex-1 w-full" style="height: calc(100vh - 64px); border: none;"></iframe>
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const simulador = params.get("s");
+    if (simulador) {
+      document.getElementById("simuladorFrame").src = "simuladores/" + simulador;
+    }
+  </script>
+</body>
+</html>

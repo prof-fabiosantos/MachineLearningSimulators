@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Simulador de Regressão — Linear, Polinomial e Logística</title>
+<style>
+  :root{
+    --bg:#0b1220; --panel:#111827; --muted:#334155; --text:#e5e7eb; --sub:#94a3b8;
+    --accent:#3b82f6; --border:#223045;
+  }
+  html,body{height:100%}
+  body{margin:0; background:var(--bg); color:var(--text); font:400 16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Cantarell,Noto Sans,Helvetica,Arial}
+  #controls{
+    position:sticky; top:0; z-index:2; padding:10px; background:#1e293b;
+    display:flex; flex-wrap:wrap; gap:10px; align-items:center; border-bottom:1px solid var(--border);
+  }
+  label{font-size:14px}
+  .btn{background:#0f172a; border:1px solid var(--border); color:var(--text); padding:8px 12px; border-radius:10px; cursor:pointer}
+  .btn.primary{background:var(--accent); border-color:var(--accent)}
+  .btn.ghost{background:transparent}
+  .btn.toggle.active{background:var(--accent); border-color:var(--accent)}
+  #layout{display:grid; grid-template-columns: 1fr 360px; gap:14px; padding:12px}
+  @media (max-width: 1050px){ #layout{ grid-template-columns:1fr; } }
+  .card{background:var(--panel); border:1px solid var(--border); border-radius:14px; padding:10px}
+  canvas{background:#0b1220; display:block; width:100%; height:auto; border-radius:12px}
+  .muted{color:var(--sub)}
+  .chip{width:22px; height:22px; border-radius:999px; border:2px solid #475569; cursor:pointer}
+  .chip.active{outline:2px solid #e5e7eb}
+  .stat{display:flex; justify-content:space-between; padding:4px 0; font-size:14px; border-bottom:1px dashed #263041}
+  .hint{font-size:12px; color:#94a3b8}
+</style>
+</head>
+<body>
+  <div id="controls">
+    <label><input type="radio" name="algo" value="linear" checked> Linear</label>
+    <label><input type="radio" name="algo" value="poly"> Polinomial</label>
+    <label><input type="radio" name="algo" value="logistic"> Logística (binária)</label>
+
+    <div id="polyBox" style="display:none; gap:6px; align-items:center">
+      <label>Grau (polinomial): <input type="number" id="degree" value="3" min="1" max="10" style="width:60px"></label>
+    </div>
+
+    <div id="logBox" style="display:none; gap:10px; align-items:center; padding-left:8px; border-left:1px solid var(--border)">
+      <span class="muted" style="font-size:13px">Classe ativa:</span>
+      <button id="class0" class="chip" title="classe 0" style="background:#2563eb"></button>
+      <button id="class1" class="chip active" title="classe 1" style="background:#dc2626"></button>
+    </div>
+
+    <div style="display:flex; gap:8px; align-items:center; padding-left:8px; border-left:1px solid var(--border)">
+      <span class="muted" style="font-size:13px">Modo:</span>
+      <button id="modeAdd"  class="btn toggle active">Adicionar</button>
+      <button id="modeMove" class="btn toggle">Mover/Remover</button>
+    </div>
+
+    <button id="clearBtn" class="btn ghost">Limpar pontos</button>
+    <label>η (taxa): <input type="number" id="lr" step="0.001" value="0.1" style="width:80px"></label>
+    <label>Passos/treino: <input type="number" id="steps" value="200" min="1" max="50000" style="width:80px"></label>
+    <button id="trainBtn" class="btn primary">Treinar</button>
+    <button id="autoBtn" class="btn ghost">Auto: <span id="autoState">off</span></button>
+
+    <button id="demoLin"  class="btn ghost">Exemplo Linear</button>
+    <button id="demoPoly" class="btn ghost">Exemplo Polinomial</button>
+    <button id="demoLog"  class="btn ghost">Exemplo Logística</button>
+  </div>
+
+  <div id="layout">
+    <!-- Canvas principal -->
+    <div class="card">
+      <div class="muted" style="display:flex; justify-content:space-between; font-size:13px; padding:0 4px 6px">
+        <span>Área: x∈[0,1], y∈[0,1]. Clique para adicionar ponto (ou use Mover/Remover).</span>
+        <span>Curva/limiar redesenhado a cada treino.</span>
+      </div>
+      <canvas id="plot" width="820" height="560"></canvas>
+      <div class="hint">
+        • <b>Linear/Polinomial</b>: pontos têm y contínuo.<br/>
+        • <b>Logística</b>: pontos rotulados 0/1 (use “Classe ativa”).<br/>
+        • No modo <b>Mover/Remover</b>: arraste um ponto para mover; <b>clique direito</b> para remover.
+      </div>
+    </div>
+
+    <!-- Painel lateral -->
+    <div class="card">
+      <div class="muted" style="font-size:13px; padding:0 4px 8px">Métricas</div>
+      <div id="stats"></div>
+      <div class="muted" style="font-size:13px; padding:10px 4px 6px">Parâmetros do modelo</div>
+      <pre id="thetaBox" style="white-space:pre-wrap; font:12px ui-monospace,monospace; color:#cbd5e1; margin:0">θ = []</pre>
+    </div>
+  </div>
+
+<script>
+/* ======= Estado e referências ======= */
+const plot = document.getElementById('plot');
+const ctx  = plot.getContext('2d');
+
+let points = []; // {x:[0,1], y: number (ou 0/1 p/ logística)}
+let algo = 'linear';          // 'linear' | 'poly' | 'logistic'
+let degree = 3;               // grau polinomial
+let theta = [];               // parâmetros
+let lr = 0.1;                 // taxa
+let stepsPerTrain = 200;      // passos por treino
+let auto = false;             // auto-treino
+let mode = 'add';             // 'add' | 'move'
+let draggingIdx = -1;         // índice do ponto em drag
+let activeClass = 1;          // classe ativa (logística) 0/1
+
+/* ======= Utilitários ======= */
+function clamp01(v){ return Math.max(0, Math.min(1, v)); }
+function mean(a){ return a.length? a.reduce((s,v)=>s+v,0)/a.length : 0; }
+function variance(a){ if(!a.length) return 0; const m=mean(a); return a.reduce((s,v)=>s+(v-m)*(v-m),0)/a.length; }
+function sigmoid(z){ return 1/(1+Math.exp(-z)); }
+function toPx(p){ const W=plot.width, H=plot.height; return { x:50 + p.x*(W-100), y:30 + (1-p.y)*(H-80) }; }
+function fromPx(px,py){ const W=plot.width, H=plot.height; return { x: clamp01((px-50)/(W-100)), y: clamp01(1-(py-30)/(H-80)) }; }
+
+/* Escalas robustas (corrige zoom/retina) */
+function getScale(){ const r=plot.getBoundingClientRect(); return { sx: plot.width/r.width, sy: plot.height/r.height }; }
+function clientToCanvas(e){ const r=plot.getBoundingClientRect(); const {sx,sy}=getScale(); return { x:(e.clientX-r.left)*sx, y:(e.clientY-r.top)*sy }; }
+
+/* Hit-test robusto */
+function findNearestPoint(e){
+  const tol = Math.max(12, 0.02*Math.min(plot.width, plot.height));
+  const pt = clientToCanvas(e);
+  let best=-1, bestD=Infinity;
+  points.forEach((p,i)=>{ const q=toPx(p); const d=Math.hypot(q.x-pt.x,q.y-pt.y); if(d<bestD && d<=tol){best=i; bestD=d;}});
+  return best;
+}
+
+function polyFeatures(x, deg){ const f=[1]; for(let k=1;k<=deg;k++) f.push(Math.pow(x,k)); return f; }
+function linearFeatures(x){ return [1,x]; }
+function features(x){
+  if(algo==='linear') return linearFeatures(x);
+  if(algo==='poly')   return polyFeatures(x, degree);
+  return linearFeatures(x); // logística (linear em x)
+}
+function initTheta(){ theta = Array(features(0.5).length).fill(0); }
+
+/* ======= Previsão e perda ======= */
+function dot(a,b){ let s=0; for(let i=0;i<a.length;i++) s+=a[i]*b[i]; return s; }
+function predictX(x){ const z=dot(features(x),theta); return algo==='logistic' ? sigmoid(z) : z; }
+function loss(){
+  if(points.length===0) return 0;
+  if(algo==='logistic'){
+    const eps=1e-10;
+    return -mean(points.map(p=>{ const p1=clamp01(predictX(p.x)); return p.y*Math.log(p1+eps)+(1-p.y)*Math.log(1-p1+eps); }));
+  } else {
+    return 0.5*mean(points.map(p=>{ const yhat=predictX(p.x); return (yhat-p.y)*(yhat-p.y); }));
+  }
+}
+
+/* ======= Gradiente ======= */
+function trainOneStep(){
+  if(points.length===0) return;
+  const m=points.length, grad=Array(theta.length).fill(0);
+  if(algo==='logistic'){
+    for(const p of points){ const x=features(p.x); const yhat=sigmoid(dot(x,theta)); const err=yhat-p.y; for(let j=0;j<grad.length;j++) grad[j]+=err*x[j]; }
+    for(let j=0;j<grad.length;j++) theta[j]-=lr*(grad[j]/m);
+  } else {
+    for(const p of points){ const x=features(p.x); const yhat=dot(x,theta); const err=yhat-p.y; for(let j=0;j<grad.length;j++) grad[j]+=err*x[j]; }
+    for(let j=0;j<grad.length;j++) theta[j]-=lr*(grad[j]/m);
+  }
+}
+function trainNSteps(n){ for(let i=0;i<n;i++) trainOneStep(); }
+
+/* ======= Métricas ======= */
+function r2(){
+  if(points.length<2 || algo==='logistic') return null;
+  const y=points.map(p=>p.y), ybar=mean(y);
+  let sst=0,sse=0; for(const p of points){ const yhat=predictX(p.x); sst+=(p.y-ybar)**2; sse+=(p.y-yhat)**2; }
+  return 1 - sse/(sst||1e-12);
+}
+function acc(){
+  if(algo!=='logistic' || points.length===0) return null;
+  let ok=0; for(const p of points){ const yhat=predictX(p.x)>=0.5?1:0; if(yhat===p.y) ok++; }
+  return ok/points.length;
+}
+
+/* ======= Desenho ======= */
+function drawAxes(){
+  const W=plot.width, H=plot.height;
+  ctx.strokeStyle='#334155'; ctx.lineWidth=1; ctx.strokeRect(50,30, W-100, H-80);
+  ctx.fillStyle='#94a3b8'; ctx.font='12px system-ui, sans-serif';
+  for(let t=0;t<=10;t++){ const x=50+t*(W-100)/10, y=30+(H-80); ctx.fillRect(x,y,1,4); if(t%2===0) ctx.fillText((t/10).toFixed(1), x-8, y+16); }
+  for(let t=0;t<=10;t++){ const y=30+(H-80)-t*(H-80)/10, x=50; ctx.fillRect(x-4,y,4,1); if(t%2===0) ctx.fillText((t/10).toFixed(1), x-32, y+4); }
+}
+function drawCurve(){
+  if(theta.length===0) return;
+  const W=plot.width;
+  ctx.lineWidth=2; ctx.strokeStyle=(algo==='logistic')?'#f59e0b':'#3b82f6';
+  ctx.beginPath(); const N=200;
+  for(let i=0;i<=N;i++){ const x=i/N, y=predictX(x), q=toPx({x,y}); if(i===0) ctx.moveTo(q.x,q.y); else ctx.lineTo(q.x,q.y); }
+  ctx.stroke();
+  if(algo==='logistic'){ const y05=toPx({x:0,y:0.5}).y; ctx.strokeStyle='#94a3b8'; ctx.setLineDash([6,6]); ctx.beginPath(); ctx.moveTo(50,y05); ctx.lineTo(W-50,y05); ctx.stroke(); ctx.setLineDash([]); }
+}
+function drawPoints(){
+  const COLORS=["#2563eb","#dc2626"];
+  points.forEach((p,i)=>{ const q=toPx(p); ctx.beginPath(); ctx.arc(q.x,q.y,(i===draggingIdx?7:5),0,Math.PI*2);
+    if(algo==='logistic'){ ctx.fillStyle=COLORS[p.y===1?1:0]; ctx.fill(); }
+    else { const t=clamp01(p.y); const r=Math.round(255*t), b=Math.round(255*(1-t)); ctx.fillStyle='rgb('+r+',100,'+b+')'; ctx.fill(); }
+  });
+}
+function draw(){
+  const W=plot.width, H=plot.height;
+  ctx.clearRect(0,0,W,H); ctx.fillStyle='#0b1220'; ctx.fillRect(0,0,W,H);
+  drawAxes(); drawCurve(); drawPoints();
+
+  // métricas
+  const s = document.getElementById('stats');
+  const L = loss();
+  let html='';
+  if(algo==='logistic'){ const A=acc(); html+=`<div class="stat"><span>Cross-Entropy</span><b>${L.toFixed(4)}</b></div>`; html+=`<div class="stat"><span>Accuracy (0.5)</span><b>${(A??0).toFixed(3)}</b></div>`; }
+  else { const R2=r2(); html+=`<div class="stat"><span>MSE/2</span><b>${L.toFixed(4)}</b></div>`; html+=`<div class="stat"><span>R²</span><b>${(R2??0).toFixed(4)}</b></div>`; }
+  document.getElementById('thetaBox').textContent='θ = ['+theta.map(v=>v.toFixed(4)).join(', ')+']';
+  s.innerHTML=html;
+
+  if(auto) trainNSteps(stepsPerTrain);
+  requestAnimationFrame(draw);
+}
+
+/* ======= Interações ======= */
+// adicionar
+plot.addEventListener('click', (e)=>{
+  if(mode!=='add') return;
+  const c = clientToCanvas(e);
+  const p = fromPx(c.x, c.y);
+  if(algo==='logistic'){ points.push({x:p.x, y:activeClass}); }
+  else { points.push(p); }
+});
+
+// drag
+plot.addEventListener('pointerdown', (e)=>{
+  if(mode!=='move') return;
+  e.preventDefault();
+  const idx = findNearestPoint(e);
+  if(idx>=0){ draggingIdx=idx; plot.setPointerCapture(e.pointerId); }
+});
+plot.addEventListener('pointermove', (e)=>{
+  if(mode!=='move' || draggingIdx<0) return;
+  e.preventDefault();
+  const c=clientToCanvas(e); const p=fromPx(c.x,c.y);
+  if(algo==='logistic'){ points[draggingIdx].x=p.x; /* y permanece 0/1 */ }
+  else { points[draggingIdx]=p; }
+});
+plot.addEventListener('pointerup', (e)=>{
+  if(mode!=='move') return;
+  e.preventDefault();
+  draggingIdx=-1; try{ plot.releasePointerCapture(e.pointerId);}catch(_){}
+});
+// remover
+plot.addEventListener('contextmenu', (e)=>{
+  if(mode!=='move') return; e.preventDefault();
+  const idx = findNearestPoint(e);
+  if(idx>=0) points.splice(idx,1);
+});
+
+// alternar algoritmo
+Array.from(document.getElementsByName('algo')).forEach(r=>{
+  r.addEventListener('change', e=>{
+    algo=e.target.value;
+    document.getElementById('polyBox').style.display = (algo==='poly')?'inline-flex':'none';
+    document.getElementById('logBox').style.display  = (algo==='logistic')?'inline-flex':'none';
+    initTheta();
+  });
+});
+
+// UI
+document.getElementById('degree').addEventListener('input', e=>{
+  degree=Math.max(1,Math.min(10,parseInt(e.target.value)||1)); if(algo==='poly') initTheta();
+});
+document.getElementById('class0').addEventListener('click', ()=>{ activeClass=0; class0.classList.add('active'); class1.classList.remove('active'); });
+document.getElementById('class1').addEventListener('click', ()=>{ activeClass=1; class1.classList.add('active'); class0.classList.remove('active'); });
+document.getElementById('modeAdd').addEventListener('click', ()=>{ mode='add'; modeAdd.classList.add('active'); modeMove.classList.remove('active'); });
+document.getElementById('modeMove').addEventListener('click', ()=>{ mode='move'; modeMove.classList.add('active'); modeAdd.classList.remove('active'); });
+document.getElementById('clearBtn').addEventListener('click', ()=>{ points=[]; });
+document.getElementById('lr').addEventListener('input', e=>{ lr=parseFloat(e.target.value)||0.1; });
+document.getElementById('steps').addEventListener('input', e=>{ stepsPerTrain=Math.max(1,parseInt(e.target.value)||200); });
+document.getElementById('trainBtn').addEventListener('click', ()=>{ trainNSteps(stepsPerTrain); });
+document.getElementById('autoBtn').addEventListener('click', ()=>{ auto=!auto; document.getElementById('autoState').textContent=auto?'on':'off'; });
+
+// exemplos
+document.getElementById('demoLin').addEventListener('click', ()=>{
+  algo='linear'; document.querySelector('input[name="algo"][value="linear"]').checked=true;
+  document.getElementById('polyBox').style.display='none'; document.getElementById('logBox').style.display='none';
+  points=[]; for(let i=0;i<30;i++){ const x=i/29; const y=clamp01(0.2+0.6*x+(Math.random()-0.5)*0.1); points.push({x,y}); }
+  initTheta();
+});
+document.getElementById('demoPoly').addEventListener('click', ()=>{
+  algo='poly'; document.querySelector('input[name="algo"][value="poly"]').checked=true;
+  document.getElementById('polyBox').style.display='inline-flex'; document.getElementById('logBox').style.display='none';
+  degree=3; document.getElementById('degree').value='3';
+  points=[]; for(let i=0;i<36;i++){ const x=i/35; const y=clamp01(0.1+1.2*(x-0.5)**3+0.5*x+(Math.random()-0.5)*0.08+0.5); points.push({x,y}); }
+  initTheta();
+});
+document.getElementById('demoLog').addEventListener('click', ()=>{
+  algo='logistic'; document.querySelector('input[name="algo"][value="logistic"]').checked=true;
+  document.getElementById('polyBox').style.display='none'; document.getElementById('logBox').style.display='inline-flex';
+  points=[]; for(let i=0;i<18;i++){ const x=0.25+Math.random()*0.18; points.push({x,y:0}); }
+  for(let i=0;i<18;i++){ const x=0.60+Math.random()*0.18; points.push({x,y:1}); }
+  initTheta();
+});
+
+/* ======= Inicialização ======= */
+initTheta();
+draw();
+</script>
+</body>
+</html>
